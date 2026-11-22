@@ -73,35 +73,207 @@ enum class CurrencyOption(
     val region: CurrencyRegion,
     val fractionDigits: Int = 2,
     val quickBudgetPresets: List<Long> = listOf(100L, 250L, 500L, 1000L),
+    val countries: String = "",
+    val subRegion: String = if (region == CurrencyRegion.ASIA) "Asia" else "Global",
     val displayLabel: String = "$code ($symbol)",
 ) {
-    USD("USD", "$", "US Dollar", CurrencyRegion.GLOBAL),
-    EUR("EUR", "€", "Euro", CurrencyRegion.GLOBAL),
-    GBP("GBP", "£", "British Pound", CurrencyRegion.GLOBAL),
+    // Major Global Reserve & Common Currencies
+    USD(
+        "USD", "$", "US Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L),
+        "United States, Ecuador, El Salvador, Timor-Leste, Marshall Islands, Micronesia, Palau, Panama, Puerto Rico", "Americas"
+    ),
+    EUR(
+        "EUR", "€", "Euro", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L),
+        "Austria, Belgium, Croatia, Cyprus, Estonia, Finland, France, Germany, Greece, Ireland, Italy, Latvia, Lithuania, Luxembourg, Malta, Netherlands, Portugal, Slovakia, Slovenia, Spain, Andorra, Kosovo, Monaco, Montenegro, San Marino, Vatican City", "Europe"
+    ),
+    GBP(
+        "GBP", "£", "British Pound", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L),
+        "United Kingdom, Guernsey, Isle of Man, Jersey", "Europe"
+    ),
 
-    // Asian Currencies
-    INR("INR", "₹", "Indian Rupee", CurrencyRegion.ASIA, 2, listOf(2000L, 5000L, 10000L, 25000L)),
-    JPY("JPY", "¥", "Japanese Yen", CurrencyRegion.ASIA, 0, listOf(10000L, 25000L, 50000L, 100000L)),
-    CNY("CNY", "¥", "Chinese Yuan", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L)),
-    KRW("KRW", "₩", "South Korean Won", CurrencyRegion.ASIA, 0, listOf(100000L, 250000L, 500000L, 1000000L)),
-    SGD("SGD", "S$", "Singapore Dollar", CurrencyRegion.ASIA, 2, listOf(100L, 250L, 500L, 1000L)),
-    HKD("HKD", "HK$", "Hong Kong Dollar", CurrencyRegion.ASIA, 2, listOf(1000L, 2500L, 5000L, 10000L)),
-    TWD("TWD", "NT$", "New Taiwan Dollar", CurrencyRegion.ASIA, 2, listOf(3000L, 6000L, 15000L, 30000L)),
-    AED("AED", "د.إ", "UAE Dirham", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L)),
-    SAR("SAR", "﷼", "Saudi Riyal", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L)),
-    QAR("QAR", "QR", "Qatari Riyal", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L)),
-    THB("THB", "฿", "Thai Baht", CurrencyRegion.ASIA, 2, listOf(3000L, 7500L, 15000L, 30000L)),
-    MYR("MYR", "RM", "Malaysian Ringgit", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L)),
-    IDR("IDR", "Rp", "Indonesian Rupiah", CurrencyRegion.ASIA, 2, listOf(500000L, 1000000L, 2500000L, 5000000L)),
-    PHP("PHP", "₱", "Philippine Peso", CurrencyRegion.ASIA, 2, listOf(2500L, 5000L, 15000L, 30000L)),
-    VND("VND", "₫", "Vietnamese Dong", CurrencyRegion.ASIA, 0, listOf(1000000L, 2500000L, 5000000L, 10000000L)),
-    PKR("PKR", "₨", "Pakistani Rupee", CurrencyRegion.ASIA, 2, listOf(5000L, 15000L, 30000L, 75000L)),
-    BDT("BDT", "৳", "Bangladeshi Taka", CurrencyRegion.ASIA, 2, listOf(3000L, 7500L, 15000L, 30000L)),
-    LKR("LKR", "Rs", "Sri Lankan Rupee", CurrencyRegion.ASIA, 2, listOf(5000L, 15000L, 30000L, 75000L)),
-    NPR("NPR", "रू", "Nepalese Rupee", CurrencyRegion.ASIA, 2, listOf(3000L, 7500L, 15000L, 30000L));
+    // Asian Quick-Switch Currencies (kept in CurrencyRegion.ASIA)
+    INR("INR", "₹", "Indian Rupee", CurrencyRegion.ASIA, 2, listOf(2000L, 5000L, 10000L, 25000L), "India, Bhutan", "Asia"),
+    JPY("JPY", "¥", "Japanese Yen", CurrencyRegion.ASIA, 0, listOf(10000L, 25000L, 50000L, 100000L), "Japan", "Asia"),
+    CNY("CNY", "¥", "Chinese Yuan", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L), "China", "Asia"),
+    KRW("KRW", "₩", "South Korean Won", CurrencyRegion.ASIA, 0, listOf(100000L, 250000L, 500000L, 1000000L), "South Korea", "Asia"),
+    SGD("SGD", "S$", "Singapore Dollar", CurrencyRegion.ASIA, 2, listOf(100L, 250L, 500L, 1000L), "Singapore, Brunei", "Asia"),
+    HKD("HKD", "HK$", "Hong Kong Dollar", CurrencyRegion.ASIA, 2, listOf(1000L, 2500L, 5000L, 10000L), "Hong Kong", "Asia"),
+    TWD("TWD", "NT$", "New Taiwan Dollar", CurrencyRegion.ASIA, 2, listOf(3000L, 6000L, 15000L, 30000L), "Taiwan", "Asia"),
+    AED("AED", "د.إ", "UAE Dirham", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L), "United Arab Emirates", "Middle East"),
+    SAR("SAR", "﷼", "Saudi Riyal", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L), "Saudi Arabia", "Middle East"),
+    QAR("QAR", "QR", "Qatari Riyal", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L), "Qatar", "Middle East"),
+    THB("THB", "฿", "Thai Baht", CurrencyRegion.ASIA, 2, listOf(3000L, 7500L, 15000L, 30000L), "Thailand", "Asia"),
+    MYR("MYR", "RM", "Malaysian Ringgit", CurrencyRegion.ASIA, 2, listOf(500L, 1000L, 2500L, 5000L), "Malaysia", "Asia"),
+    IDR("IDR", "Rp", "Indonesian Rupiah", CurrencyRegion.ASIA, 2, listOf(500000L, 1000000L, 2500000L, 5000000L), "Indonesia", "Asia"),
+    PHP("PHP", "₱", "Philippine Peso", CurrencyRegion.ASIA, 2, listOf(2500L, 5000L, 15000L, 30000L), "Philippines", "Asia"),
+    VND("VND", "₫", "Vietnamese Dong", CurrencyRegion.ASIA, 0, listOf(1000000L, 2500000L, 5000000L, 10000000L), "Vietnam", "Asia"),
+    PKR("PKR", "₨", "Pakistani Rupee", CurrencyRegion.ASIA, 2, listOf(5000L, 15000L, 30000L, 75000L), "Pakistan", "Asia"),
+    BDT("BDT", "৳", "Bangladeshi Taka", CurrencyRegion.ASIA, 2, listOf(3000L, 7500L, 15000L, 30000L), "Bangladesh", "Asia"),
+    LKR("LKR", "Rs", "Sri Lankan Rupee", CurrencyRegion.ASIA, 2, listOf(5000L, 15000L, 30000L, 75000L), "Sri Lanka", "Asia"),
+    NPR("NPR", "रू", "Nepalese Rupee", CurrencyRegion.ASIA, 2, listOf(3000L, 7500L, 15000L, 30000L), "Nepal", "Asia"),
+
+    // All World Currencies (ISO-4217 A–Z)
+    AFN("AFN", "؋", "Afghan Afghani", CurrencyRegion.GLOBAL, 2, listOf(2000L, 5000L, 10000L, 25000L), "Afghanistan", "Asia"),
+    ALL("ALL", "Lek", "Albanian Lek", CurrencyRegion.GLOBAL, 2, listOf(5000L, 15000L, 30000L, 75000L), "Albania", "Europe"),
+    AMD("AMD", "֏", "Armenian Dram", CurrencyRegion.GLOBAL, 2, listOf(20000L, 50000L, 100000L, 250000L), "Armenia", "Asia"),
+    ANG("ANG", "ƒ", "Netherlands Antillean Guilder", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Curaçao, Sint Maarten", "Americas"),
+    AOA("AOA", "Kz", "Angolan Kwanza", CurrencyRegion.GLOBAL, 2, listOf(25000L, 50000L, 100000L, 250000L), "Angola", "Africa"),
+    ARS("ARS", "AR$", "Argentine Peso", CurrencyRegion.GLOBAL, 2, listOf(25000L, 50000L, 100000L, 250000L), "Argentina", "Americas"),
+    AUD("AUD", "A$", "Australian Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Australia, Kiribati, Nauru, Tuvalu", "Oceania"),
+    AWG("AWG", "ƒ", "Aruban Florin", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Aruba", "Americas"),
+    AZN("AZN", "₼", "Azerbaijani Manat", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Azerbaijan", "Asia"),
+    BAM("BAM", "KM", "Bosnia-Herzegovina Convertible Mark", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Bosnia and Herzegovina", "Europe"),
+    BBD("BBD", "Bds$", "Barbadian Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Barbados", "Americas"),
+    BGN("BGN", "лв", "Bulgarian Lev", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Bulgaria", "Europe"),
+    BHD("BHD", "BD", "Bahraini Dinar", CurrencyRegion.GLOBAL, 2, listOf(50L, 100L, 250L, 500L), "Bahrain", "Middle East"),
+    BIF("BIF", "FBu", "Burundian Franc", CurrencyRegion.GLOBAL, 0, listOf(50000L, 100000L, 250000L, 500000L), "Burundi", "Africa"),
+    BMD("BMD", "BD$", "Bermudian Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Bermuda", "Americas"),
+    BND("BND", "B$", "Brunei Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Brunei", "Asia"),
+    BOB("BOB", "Bs", "Bolivian Boliviano", CurrencyRegion.GLOBAL, 2, listOf(500L, 1000L, 2500L, 5000L), "Bolivia", "Americas"),
+    BRL("BRL", "R$", "Brazilian Real", CurrencyRegion.GLOBAL, 2, listOf(250L, 500L, 1000L, 2500L), "Brazil", "Americas"),
+    BSD("BSD", "B$", "Bahamian Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Bahamas", "Americas"),
+    BTN("BTN", "Nu.", "Bhutanese Ngultrum", CurrencyRegion.GLOBAL, 2, listOf(2000L, 5000L, 10000L, 25000L), "Bhutan", "Asia"),
+    BWP("BWP", "P", "Botswana Pula", CurrencyRegion.GLOBAL, 2, listOf(500L, 1000L, 2500L, 5000L), "Botswana", "Africa"),
+    BYN("BYN", "Br", "Belarusian Ruble", CurrencyRegion.GLOBAL, 2, listOf(250L, 500L, 1000L, 2500L), "Belarus", "Europe"),
+    BZD("BZD", "BZ$", "Belize Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Belize", "Americas"),
+    CAD("CAD", "C$", "Canadian Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Canada", "Americas"),
+    CDF("CDF", "FC", "Congolese Franc", CurrencyRegion.GLOBAL, 2, listOf(50000L, 100000L, 250000L, 500000L), "DR Congo (Democratic Republic of the Congo)", "Africa"),
+    CHF("CHF", "CHF", "Swiss Franc", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Switzerland, Liechtenstein", "Europe"),
+    CLP("CLP", "CLP$", "Chilean Peso", CurrencyRegion.GLOBAL, 0, listOf(25000L, 50000L, 100000L, 250000L), "Chile", "Americas"),
+    COP("COP", "COL$", "Colombian Peso", CurrencyRegion.GLOBAL, 2, listOf(100000L, 250000L, 500000L, 1000000L), "Colombia", "Americas"),
+    CRC("CRC", "₡", "Costa Rican Colón", CurrencyRegion.GLOBAL, 2, listOf(25000L, 50000L, 100000L, 250000L), "Costa Rica", "Americas"),
+    CUP("CUP", "₱", "Cuban Peso", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Cuba", "Americas"),
+    CVE("CVE", "Esc", "Cape Verdean Escudo", CurrencyRegion.GLOBAL, 2, listOf(5000L, 10000L, 25000L, 50000L), "Cabo Verde (Cape Verde)", "Africa"),
+    CZK("CZK", "Kč", "Czech Koruna", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Czechia (Czech Republic)", "Europe"),
+    DJF("DJF", "Fdj", "Djiboutian Franc", CurrencyRegion.GLOBAL, 0, listOf(10000L, 25000L, 50000L, 100000L), "Djibouti", "Africa"),
+    DKK("DKK", "kr", "Danish Krone", CurrencyRegion.GLOBAL, 2, listOf(500L, 1000L, 2500L, 5000L), "Denmark, Faroe Islands, Greenland", "Europe"),
+    DOP("DOP", "RD$", "Dominican Peso", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Dominican Republic", "Americas"),
+    DZD("DZD", "DA", "Algerian Dinar", CurrencyRegion.GLOBAL, 2, listOf(5000L, 15000L, 30000L, 75000L), "Algeria", "Africa"),
+    EGP("EGP", "E£", "Egyptian Pound", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Egypt", "Africa"),
+    ERN("ERN", "Nfk", "Eritrean Nakfa", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Eritrea", "Africa"),
+    ETB("ETB", "Br", "Ethiopian Birr", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Ethiopia", "Africa"),
+    FJD("FJD", "FJ$", "Fijian Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Fiji", "Oceania"),
+    FKP("FKP", "FK£", "Falkland Islands Pound", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Falkland Islands", "Americas"),
+    GEL("GEL", "₾", "Georgian Lari", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Georgia", "Europe"),
+    GHS("GHS", "₵", "Ghanaian Cedi", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Ghana", "Africa"),
+    GIP("GIP", "£", "Gibraltar Pound", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Gibraltar", "Europe"),
+    GMD("GMD", "D", "Gambian Dalasi", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Gambia", "Africa"),
+    GNF("GNF", "FG", "Guinean Franc", CurrencyRegion.GLOBAL, 0, listOf(250000L, 500000L, 1000000L, 2500000L), "Guinea", "Africa"),
+    GTQ("GTQ", "Q", "Guatemalan Quetzal", CurrencyRegion.GLOBAL, 2, listOf(500L, 1000L, 2500L, 5000L), "Guatemala", "Americas"),
+    GYD("GYD", "G$", "Guyanese Dollar", CurrencyRegion.GLOBAL, 2, listOf(10000L, 25000L, 50000L, 100000L), "Guyana", "Americas"),
+    HNL("HNL", "L", "Honduran Lempira", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Honduras", "Americas"),
+    HTG("HTG", "G", "Haitian Gourde", CurrencyRegion.GLOBAL, 2, listOf(5000L, 15000L, 30000L, 75000L), "Haiti", "Americas"),
+    HUF("HUF", "Ft", "Hungarian Forint", CurrencyRegion.GLOBAL, 2, listOf(15000L, 30000L, 75000L, 150000L), "Hungary", "Europe"),
+    ILS("ILS", "₪", "Israeli New Shekel", CurrencyRegion.GLOBAL, 2, listOf(250L, 500L, 1000L, 2500L), "Israel, Palestine", "Middle East"),
+    IQD("IQD", "ع.د", "Iraqi Dinar", CurrencyRegion.GLOBAL, 2, listOf(50000L, 100000L, 250000L, 500000L), "Iraq", "Middle East"),
+    IRR("IRR", "﷼", "Iranian Rial", CurrencyRegion.GLOBAL, 2, listOf(1000000L, 2500000L, 5000000L, 10000000L), "Iran", "Middle East"),
+    ISK("ISK", "kr", "Icelandic Króna", CurrencyRegion.GLOBAL, 0, listOf(10000L, 25000L, 50000L, 100000L), "Iceland", "Europe"),
+    JMD("JMD", "J$", "Jamaican Dollar", CurrencyRegion.GLOBAL, 2, listOf(5000L, 15000L, 30000L, 75000L), "Jamaica", "Americas"),
+    JOD("JOD", "JD", "Jordanian Dinar", CurrencyRegion.GLOBAL, 2, listOf(50L, 150L, 300L, 750L), "Jordan", "Middle East"),
+    KES("KES", "KSh", "Kenyan Shilling", CurrencyRegion.GLOBAL, 2, listOf(5000L, 15000L, 30000L, 75000L), "Kenya", "Africa"),
+    KGS("KGS", "с", "Kyrgyzstani Som", CurrencyRegion.GLOBAL, 2, listOf(3000L, 7500L, 15000L, 30000L), "Kyrgyzstan", "Asia"),
+    KHR("KHR", "៛", "Cambodian Riel", CurrencyRegion.GLOBAL, 2, listOf(100000L, 250000L, 500000L, 1000000L), "Cambodia", "Asia"),
+    KMF("KMF", "CF", "Comorian Franc", CurrencyRegion.GLOBAL, 0, listOf(25000L, 50000L, 100000L, 250000L), "Comoros", "Africa"),
+    KPW("KPW", "₩", "North Korean Won", CurrencyRegion.GLOBAL, 2, listOf(5000L, 15000L, 30000L, 75000L), "North Korea", "Asia"),
+    KWD("KWD", "KD", "Kuwaiti Dinar", CurrencyRegion.GLOBAL, 2, listOf(25L, 75L, 150L, 300L), "Kuwait", "Middle East"),
+    KYD("KYD", "CI$", "Cayman Islands Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Cayman Islands", "Americas"),
+    KZT("KZT", "₸", "Kazakhstani Tenge", CurrencyRegion.GLOBAL, 2, listOf(15000L, 30000L, 75000L, 150000L), "Kazakhstan", "Asia"),
+    LAK("LAK", "₭", "Lao Kip", CurrencyRegion.GLOBAL, 2, listOf(500000L, 1000000L, 2500000L, 5000000L), "Laos", "Asia"),
+    LBP("LBP", "L£", "Lebanese Pound", CurrencyRegion.GLOBAL, 2, listOf(1000000L, 2500000L, 5000000L, 10000000L), "Lebanon", "Middle East"),
+    LRD("LRD", "L$", "Liberian Dollar", CurrencyRegion.GLOBAL, 2, listOf(5000L, 15000L, 30000L, 75000L), "Liberia", "Africa"),
+    LSL("LSL", "L", "Lesotho Loti", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Lesotho", "Africa"),
+    LYD("LYD", "LD", "Libyan Dinar", CurrencyRegion.GLOBAL, 2, listOf(250L, 500L, 1000L, 2500L), "Libya", "Africa"),
+    MAD("MAD", "MAD", "Moroccan Dirham", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Morocco, Western Sahara", "Africa"),
+    MDL("MDL", "L", "Moldovan Leu", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Moldova", "Europe"),
+    MGA("MGA", "Ar", "Malagasy Ariary", CurrencyRegion.GLOBAL, 2, listOf(100000L, 250000L, 500000L, 1000000L), "Madagascar", "Africa"),
+    MKD("MKD", "ден", "Macedonian Denar", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "North Macedonia", "Europe"),
+    MMK("MMK", "K", "Myanmar Kyat", CurrencyRegion.GLOBAL, 2, listOf(50000L, 150000L, 300000L, 750000L), "Myanmar (Burma)", "Asia"),
+    MNT("MNT", "₮", "Mongolian Tögrög", CurrencyRegion.GLOBAL, 2, listOf(100000L, 250000L, 500000L, 1000000L), "Mongolia", "Asia"),
+    MOP("MOP", "MOP$", "Macanese Pataca", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Macau", "Asia"),
+    MRU("MRU", "UM", "Mauritanian Ouguiya", CurrencyRegion.GLOBAL, 2, listOf(2000L, 5000L, 10000L, 25000L), "Mauritania", "Africa"),
+    MUR("MUR", "Rs", "Mauritian Rupee", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Mauritius", "Africa"),
+    MVR("MVR", "Rf", "Maldivian Rufiyaa", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Maldives", "Asia"),
+    MWK("MWK", "MK", "Malawian Kwacha", CurrencyRegion.GLOBAL, 2, listOf(50000L, 100000L, 250000L, 500000L), "Malawi", "Africa"),
+    MXN("MXN", "MX$", "Mexican Peso", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Mexico", "Americas"),
+    MZN("MZN", "MT", "Mozambican Metical", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Mozambique", "Africa"),
+    NAD("NAD", "N$", "Namibian Dollar", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Namibia", "Africa"),
+    NGN("NGN", "₦", "Nigerian Naira", CurrencyRegion.GLOBAL, 2, listOf(50000L, 100000L, 250000L, 500000L), "Nigeria", "Africa"),
+    NIO("NIO", "C$", "Nicaraguan Córdoba", CurrencyRegion.GLOBAL, 2, listOf(2000L, 5000L, 10000L, 25000L), "Nicaragua", "Americas"),
+    NOK("NOK", "kr", "Norwegian Krone", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Norway", "Europe"),
+    NZD("NZD", "NZ$", "New Zealand Dollar", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "New Zealand, Cook Islands, Niue, Tokelau", "Oceania"),
+    OMR("OMR", "OMR", "Omani Rial", CurrencyRegion.GLOBAL, 2, listOf(25L, 75L, 150L, 300L), "Oman", "Middle East"),
+    PAB("PAB", "B/.", "Panamanian Balboa", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Panama", "Americas"),
+    PEN("PEN", "S/", "Peruvian Sol", CurrencyRegion.GLOBAL, 2, listOf(250L, 500L, 1000L, 2500L), "Peru", "Americas"),
+    PGK("PGK", "K", "Papua New Guinean Kina", CurrencyRegion.GLOBAL, 2, listOf(250L, 500L, 1000L, 2500L), "Papua New Guinea", "Oceania"),
+    PLN("PLN", "zł", "Polish Złoty", CurrencyRegion.GLOBAL, 2, listOf(250L, 500L, 1000L, 2500L), "Poland", "Europe"),
+    PYG("PYG", "₲", "Paraguayan Guaraní", CurrencyRegion.GLOBAL, 0, listOf(250000L, 500000L, 1000000L, 2500000L), "Paraguay", "Americas"),
+    RON("RON", "lei", "Romanian Leu", CurrencyRegion.GLOBAL, 2, listOf(250L, 500L, 1000L, 2500L), "Romania", "Europe"),
+    RSD("RSD", "RSD", "Serbian Dinar", CurrencyRegion.GLOBAL, 2, listOf(5000L, 15000L, 30000L, 75000L), "Serbia", "Europe"),
+    RUB("RUB", "₽", "Russian Ruble", CurrencyRegion.GLOBAL, 2, listOf(5000L, 15000L, 30000L, 75000L), "Russia", "Europe"),
+    RWF("RWF", "FRw", "Rwandan Franc", CurrencyRegion.GLOBAL, 0, listOf(50000L, 100000L, 250000L, 500000L), "Rwanda", "Africa"),
+    SBD("SBD", "SI$", "Solomon Islands Dollar", CurrencyRegion.GLOBAL, 2, listOf(500L, 1000L, 2500L, 5000L), "Solomon Islands", "Oceania"),
+    SCR("SCR", "SR", "Seychellois Rupee", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Seychelles", "Africa"),
+    SDG("SDG", "SDG", "Sudanese Pound", CurrencyRegion.GLOBAL, 2, listOf(25000L, 50000L, 100000L, 250000L), "Sudan", "Africa"),
+    SEK("SEK", "kr", "Swedish Krona", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Sweden", "Europe"),
+    SHP("SHP", "£", "Saint Helena Pound", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Saint Helena, Ascension Island", "Africa"),
+    SLE("SLE", "Le", "Sierra Leonean Leone", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Sierra Leone", "Africa"),
+    SOS("SOS", "Sh", "Somali Shilling", CurrencyRegion.GLOBAL, 2, listOf(25000L, 50000L, 100000L, 250000L), "Somalia", "Africa"),
+    SRD("SRD", "Sr$", "Surinamese Dollar", CurrencyRegion.GLOBAL, 2, listOf(2000L, 5000L, 10000L, 25000L), "Suriname", "Americas"),
+    SSP("SSP", "SS£", "South Sudanese Pound", CurrencyRegion.GLOBAL, 2, listOf(50000L, 100000L, 250000L, 500000L), "South Sudan", "Africa"),
+    STN("STN", "Db", "São Tomé and Príncipe Dobra", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "São Tomé and Príncipe", "Africa"),
+    SYP("SYP", "S£", "Syrian Pound", CurrencyRegion.GLOBAL, 2, listOf(250000L, 500000L, 1000000L, 2500000L), "Syria", "Middle East"),
+    SZL("SZL", "L", "Eswatini Lilangeni", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Eswatini", "Africa"),
+    TJS("TJS", "SM", "Tajikistani Somoni", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Tajikistan", "Asia"),
+    TMT("TMT", "m", "Turkmenistani Manat", CurrencyRegion.GLOBAL, 2, listOf(250L, 500L, 1000L, 2500L), "Turkmenistan", "Asia"),
+    TND("TND", "DT", "Tunisian Dinar", CurrencyRegion.GLOBAL, 2, listOf(200L, 500L, 1000L, 2500L), "Tunisia", "Africa"),
+    TOP("TOP", "T$", "Tongan Paʻanga", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Tonga", "Oceania"),
+    TRY("TRY", "₺", "Turkish Lira", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Turkey (Türkiye)", "Europe"),
+    TTD("TTD", "TT$", "Trinidad and Tobago Dollar", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Trinidad and Tobago", "Americas"),
+    TZS("TZS", "TSh", "Tanzanian Shilling", CurrencyRegion.GLOBAL, 2, listOf(100000L, 250000L, 500000L, 1000000L), "Tanzania", "Africa"),
+    UAH("UAH", "₴", "Ukrainian Hryvnia", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Ukraine", "Europe"),
+    UGX("UGX", "USh", "Ugandan Shilling", CurrencyRegion.GLOBAL, 0, listOf(150000L, 300000L, 750000L, 1500000L), "Uganda", "Africa"),
+    UYU("UYU", "\$U", "Uruguayan Peso", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Uruguay", "Americas"),
+    UZS("UZS", "soʻm", "Uzbekistani Som", CurrencyRegion.GLOBAL, 2, listOf(500000L, 1000000L, 2500000L, 5000000L), "Uzbekistan", "Asia"),
+    VES("VES", "Bs.S", "Venezuelan Bolívar", CurrencyRegion.GLOBAL, 2, listOf(2500L, 5000L, 15000L, 30000L), "Venezuela", "Americas"),
+    VUV("VUV", "VT", "Vanuatu Vatu", CurrencyRegion.GLOBAL, 0, listOf(5000L, 15000L, 30000L, 75000L), "Vanuatu", "Oceania"),
+    WST("WST", "WS$", "Samoan Tālā", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L), "Samoa", "Oceania"),
+    XAF(
+        "XAF", "FCFA", "Central African CFA Franc", CurrencyRegion.GLOBAL, 0, listOf(25000L, 50000L, 100000L, 250000L),
+        "Cameroon, Central African Republic, Chad, Republic of the Congo, Equatorial Guinea, Gabon", "Africa"
+    ),
+    XCD(
+        "XCD", "EC$", "East Caribbean Dollar", CurrencyRegion.GLOBAL, 2, listOf(150L, 300L, 750L, 1500L),
+        "Antigua and Barbuda, Dominica, Grenada, Saint Kitts and Nevis, Saint Lucia, Saint Vincent and the Grenadines", "Americas"
+    ),
+    XCG(
+        "XCG", "Cg", "Caribbean Guilder", CurrencyRegion.GLOBAL, 2, listOf(100L, 250L, 500L, 1000L),
+        "Curaçao, Sint Maarten", "Americas"
+    ),
+    XOF(
+        "XOF", "CFA", "West African CFA Franc", CurrencyRegion.GLOBAL, 0, listOf(25000L, 50000L, 100000L, 250000L),
+        "Benin, Burkina Faso, Côte d'Ivoire (Ivory Coast), Guinea-Bissau, Mali, Niger, Senegal, Togo", "Africa"
+    ),
+    XPF(
+        "XPF", "CFP", "CFP Franc", CurrencyRegion.GLOBAL, 0, listOf(5000L, 15000L, 30000L, 75000L),
+        "French Polynesia, New Caledonia, Wallis and Futuna", "Oceania"
+    ),
+    YER("YER", "﷼", "Yemeni Rial", CurrencyRegion.GLOBAL, 2, listOf(10000L, 25000L, 50000L, 100000L), "Yemen", "Middle East"),
+    ZAR("ZAR", "R", "South African Rand", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "South Africa, Eswatini, Lesotho, Namibia", "Africa"),
+    ZMW("ZMW", "ZK", "Zambian Kwacha", CurrencyRegion.GLOBAL, 2, listOf(1000L, 2500L, 5000L, 10000L), "Zambia", "Africa"),
+    ZWG("ZWG", "ZiG", "Zimbabwe Gold", CurrencyRegion.GLOBAL, 2, listOf(500L, 1500L, 3000L, 7500L), "Zimbabwe", "Africa");
 
     val samplePlaceholder: String
         get() = if (fractionDigits == 0) "0" else "0.00"
+
+    fun matchesQuery(query: String): Boolean {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return true
+        return code.lowercase(Locale.ROOT).contains(q) ||
+            currencyName.lowercase(Locale.ROOT).contains(q) ||
+            symbol.lowercase(Locale.ROOT).contains(q) ||
+            countries.lowercase(Locale.ROOT).contains(q) ||
+            subRegion.lowercase(Locale.ROOT).contains(q)
+    }
 
     companion object {
         val asianEntries: List<CurrencyOption>
@@ -163,6 +335,85 @@ data class UserPreferences(
         get() = CurrencyOption.fromCode(currencyCode)
 }
 
+@Keep
+@IgnoreExtraProperties
+data class SalaryPlan(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val planScope: String = PERMANENT_SCOPE,
+    val salaryCents: Long = 0L,
+    val savingsGoalCents: Long = 0L,
+    val permanent: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    companion object {
+        const val PERMANENT_SCOPE = "permanent"
+    }
+}
+
+data class SalaryCashflowSummary(
+    val activePlan: SalaryPlan,
+    val hasPermanentPlan: Boolean,
+    val hasMonthOverride: Boolean,
+    val salaryCents: Long,
+    val savingsGoalCents: Long,
+    val spendableAllowanceCents: Long,
+    val spentCents: Long,
+    val remainingToSpendCents: Long,
+    val projectedSavingsCents: Long,
+    val percentOfAllowanceSpent: Int,
+    val isDippingIntoSavings: Boolean,
+)
+
+object SalaryCashflowCalculator {
+    fun resolvePlanForMonth(
+        plans: List<SalaryPlan>,
+        monthKey: String,
+    ): SalaryPlan? {
+        val monthOverride = plans.firstOrNull { it.planScope == monthKey || it.id == monthKey }
+        if (monthOverride != null) return monthOverride
+        return plans.firstOrNull { it.planScope == SalaryPlan.PERMANENT_SCOPE || it.id == SalaryPlan.PERMANENT_SCOPE || it.permanent }
+    }
+
+    fun calculate(
+        plans: List<SalaryPlan>,
+        monthKey: String,
+        spentCents: Long,
+    ): SalaryCashflowSummary? {
+        val activePlan = resolvePlanForMonth(plans, monthKey) ?: return null
+        val salary = activePlan.salaryCents.coerceAtLeast(1L)
+        val savingsGoal = activePlan.savingsGoalCents.coerceIn(0L, salary)
+        val allowance = (salary - savingsGoal).coerceAtLeast(0L)
+        val remainingToSpend = allowance - spentCents
+        val projectedSavings = (salary - spentCents).coerceAtLeast(0L)
+        val percentSpent = if (allowance > 0L) {
+            ((spentCents * 100.0) / allowance).toInt()
+        } else if (spentCents > 0L) {
+            100
+        } else {
+            0
+        }
+        val hasPermanent = plans.any { it.planScope == SalaryPlan.PERMANENT_SCOPE || it.id == SalaryPlan.PERMANENT_SCOPE || it.permanent }
+        val hasOverride = plans.any { it.planScope == monthKey || it.id == monthKey }
+        val dippingIntoSavings = savingsGoal > 0L && spentCents > allowance
+
+        return SalaryCashflowSummary(
+            activePlan = activePlan,
+            hasPermanentPlan = hasPermanent,
+            hasMonthOverride = hasOverride,
+            salaryCents = salary,
+            savingsGoalCents = savingsGoal,
+            spendableAllowanceCents = allowance,
+            spentCents = spentCents,
+            remainingToSpendCents = remainingToSpend,
+            projectedSavingsCents = projectedSavings,
+            percentOfAllowanceSpent = percentSpent,
+            isDippingIntoSavings = dippingIntoSavings,
+        )
+    }
+}
+
 enum class AlertSeverity {
     HEALTHY,
     APPROACHING,
@@ -203,9 +454,14 @@ object MoneyFormatter {
     private fun needsSpaceAfterSymbol(currency: CurrencyOption): Boolean {
         val lastChar = currency.symbol.lastOrNull() ?: return false
         return lastChar.isLetter() ||
+            lastChar == '.' ||
             currency == CurrencyOption.AED ||
             currency == CurrencyOption.SAR ||
-            currency == CurrencyOption.NPR
+            currency == CurrencyOption.NPR ||
+            currency == CurrencyOption.AFN ||
+            currency == CurrencyOption.IQD ||
+            currency == CurrencyOption.IRR ||
+            currency == CurrencyOption.YER
     }
 
     private fun attachSymbol(formattedNumber: String, currency: CurrencyOption): String {
@@ -247,6 +503,19 @@ object MoneyFormatter {
             (parsed * 100.0).roundToLong()
         }
         return if (cents in 1L..10_000_000_000_000L) cents else null
+    }
+
+    fun parseOptionalNonNegativeAmountToCents(raw: String, currency: CurrencyOption = CurrencyOption.USD): Long? {
+        val cleaned = raw.trim().replace(",", "")
+        if (cleaned.isEmpty()) return 0L
+        val parsed = cleaned.toDoubleOrNull() ?: return null
+        if (parsed < 0.0 || parsed > 100_000_000_000.0) return null
+        val cents = if (currency.fractionDigits == 0) {
+            parsed.roundToLong() * 100L
+        } else {
+            (parsed * 100.0).roundToLong()
+        }
+        return if (cents in 0L..10_000_000_000_000L) cents else null
     }
 
     fun centsToInputString(amountCents: Long, currency: CurrencyOption = CurrencyOption.USD): String {

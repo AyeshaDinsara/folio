@@ -17,6 +17,9 @@ import com.example.data.ExpenseCategory
 import com.example.data.ExpenseRepository
 import com.example.data.InMemoryUserSettingsStore
 import com.example.data.MoneyFormatter
+import com.example.data.SalaryCashflowCalculator
+import com.example.data.SalaryCashflowSummary
+import com.example.data.SalaryPlan
 import com.example.data.UserPreferences
 import com.example.data.UserSettingsStore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -48,14 +51,6 @@ sealed interface CategorizationUiState {
     data class Error(val message: String) : CategorizationUiState
 }
 
-sealed interface InsightUiState {
-    data object Idle : InsightUiState
-    data object Loading : InsightUiState
-    data class Streaming(val text: String) : InsightUiState
-    data class Success(val text: String) : InsightUiState
-    data class Error(val message: String) : InsightUiState
-}
-
 data class SettingsUiState(
     val primaryCurrency: CurrencyOption = CurrencyOption.USD,
     val asianCurrencies: List<CurrencyOption> = CurrencyOption.asianEntries,
@@ -74,6 +69,8 @@ data class FolioDashboardData(
     val budgetProgressList: List<BudgetProgress>,
     val activeAlerts: List<BudgetAlert>,
     val totalMonthlyBudgetCents: Long,
+    val salaryPlans: List<SalaryPlan> = emptyList(),
+    val salaryCashflow: SalaryCashflowSummary? = null,
 )
 
 class ExpenseTrackerViewModel(
@@ -92,9 +89,6 @@ class ExpenseTrackerViewModel(
     private val _categorizationState = MutableStateFlow<CategorizationUiState>(CategorizationUiState.Idle)
     val categorizationState: StateFlow<CategorizationUiState> = _categorizationState.asStateFlow()
 
-    private val _insightState = MutableStateFlow<InsightUiState>(InsightUiState.Idle)
-    val insightState: StateFlow<InsightUiState> = _insightState.asStateFlow()
-
     private val _mutationError = MutableStateFlow<String?>(null)
     val mutationError: StateFlow<String?> = _mutationError.asStateFlow()
 
@@ -107,7 +101,6 @@ class ExpenseTrackerViewModel(
     val currencySavedEvent: StateFlow<CurrencyOption?> = _currencySavedEvent.asStateFlow()
 
     private var categorizeJob: Job? = null
-    private var insightJob: Job? = null
 
     private fun unwrapFirestoreError(error: Throwable): Throwable {
         val firestoreError = generateSequence(error) { it.cause }
@@ -179,9 +172,10 @@ class ExpenseTrackerViewModel(
     val dashboardState: StateFlow<DataUiState<FolioDashboardData>> = combine(
         repository.observeExpenses(currentUserId),
         repository.observeBudgets(currentUserId),
+        repository.observeSalaryPlans(currentUserId),
         settingsState,
         _selectedMonthKey,
-    ) { expenses, budgets, settings, monthKey ->
+    ) { expenses, budgets, salaryPlans, settings, monthKey ->
         val currency = settings.primaryCurrency
         val nowMillis = System.currentTimeMillis()
         val monthExpenses = expenses.filter { it.monthKey == monthKey }
@@ -233,6 +227,11 @@ class ExpenseTrackerViewModel(
             }
 
         val totalBudgetCents = budgets.sumOf { it.monthlyLimitCents }
+        val salaryCashflow = SalaryCashflowCalculator.calculate(
+            plans = salaryPlans,
+            monthKey = monthKey,
+            spentCents = monthTotalCents,
+        )
 
         FolioDashboardData(
             selectedMonthKey = monthKey,
@@ -245,6 +244,8 @@ class ExpenseTrackerViewModel(
             budgetProgressList = progressList,
             activeAlerts = alerts,
             totalMonthlyBudgetCents = totalBudgetCents,
+            salaryPlans = salaryPlans,
+            salaryCashflow = salaryCashflow,
         )
     }
         .map<FolioDashboardData, DataUiState<FolioDashboardData>> { DataUiState.Success(it) }
@@ -434,6 +435,40 @@ class ExpenseTrackerViewModel(
         }
     }
 
+    fun upsertSalaryPlan(
+        salaryCents: Long,
+        savingsGoalCents: Long,
+        permanent: Boolean,
+        onSaved: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            val monthKey = _selectedMonthKey.value
+            repository.upsertSalaryPlan(
+                userId = currentUserId,
+                monthKey = monthKey,
+                salaryCents = salaryCents,
+                savingsGoalCents = savingsGoalCents,
+                permanent = permanent,
+            ).fold(
+                onSuccess = { onSaved() },
+                onFailure = { error ->
+                    _mutationError.value = error.localizedMessage ?: "Failed to save salary & savings plan."
+                }
+            )
+        }
+    }
+
+    fun deleteSalaryPlan(planScope: String, onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            repository.deleteSalaryPlan(currentUserId, planScope).fold(
+                onSuccess = { onDeleted() },
+                onFailure = { error ->
+                    _mutationError.value = error.localizedMessage ?: "Failed to remove salary plan."
+                }
+            )
+        }
+    }
+
     fun updateCurrency(currency: CurrencyOption) {
         viewModelScope.launch {
             _pendingCurrency.value = currency
@@ -450,49 +485,6 @@ class ExpenseTrackerViewModel(
                     _mutationError.value = error.localizedMessage ?: "Saved locally; cloud sync pending."
                 }
             )
-        }
-    }
-
-    fun askSpendingAdvisor(question: String) {
-        val currentData = (dashboardState.value as? DataUiState.Success)?.data
-        if (currentData == null) {
-            _insightState.value = InsightUiState.Error("Wait for your ledger to finish loading first.")
-            return
-        }
-        val trimmedQuestion = question.trim()
-        if (trimmedQuestion.isEmpty()) {
-            _insightState.value = InsightUiState.Error("Enter a question or pick an analysis prompt.")
-            return
-        }
-
-        insightJob?.cancel()
-        insightJob = viewModelScope.launch {
-            _insightState.value = InsightUiState.Loading
-            var lastText = ""
-            try {
-                aiService.streamFinancialInsight(
-                    userQuestion = trimmedQuestion,
-                    monthKey = currentData.selectedMonthKey,
-                    currency = currentData.currency,
-                    monthExpenses = currentData.monthExpenses,
-                    budgetProgress = currentData.budgetProgressList,
-                ).collect { text ->
-                    lastText = text
-                    _insightState.value = InsightUiState.Streaming(text)
-                }
-                if (lastText.isNotBlank()) {
-                    _insightState.value = InsightUiState.Success(lastText)
-                } else {
-                    _insightState.value = InsightUiState.Error("No insight returned. Please try again.")
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "AI financial advisor failed", e)
-                _insightState.value = InsightUiState.Error(
-                    e.localizedMessage ?: "Unable to generate insight right now."
-                )
-            }
         }
     }
 

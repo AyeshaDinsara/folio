@@ -375,6 +375,15 @@ test("Owner: category budgets & user preferences enforce strict schema and key p
     })
   );
 
+  for (const globalCode of ["CAD", "AUD", "CHF", "BRL", "NGN", "ZAR", "KZT", "NZD", "XAF", "ZWG"]) {
+    await assertSucceeds(
+      settingsCol.doc("preferences").update({
+        currencyCode: globalCode,
+        updatedAt: new Date(Date.now() - 350),
+      })
+    );
+  }
+
   await assertFails(
     settingsCol.doc("preferences").update({
       currencyCode: "XYZ",
@@ -390,4 +399,112 @@ test("Owner: category budgets & user preferences enforce strict schema and key p
       updatedAt: past,
     })
   );
+});
+
+test("Owner and isolation rules for permanent and month-specific salaryPlans", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const past = new Date(Date.now() - 5000);
+
+  const alicePlansCol = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("salaryPlans");
+
+  // Unauthenticated access denied
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("salaryPlans").get()
+  );
+
+  // Create permanent plan
+  await assertSucceeds(
+    alicePlansCol.doc("permanent").set({
+      userId: ALICE_UID,
+      planScope: "permanent",
+      salaryCents: 5000000,
+      savingsGoalCents: 1000000,
+      permanent: true,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Create month-specific plan
+  await assertSucceeds(
+    alicePlansCol.doc("2026-11").set({
+      userId: ALICE_UID,
+      planScope: "2026-11",
+      salaryCents: 6000000,
+      savingsGoalCents: 1500000,
+      permanent: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // List plans
+  await assertSucceeds(alicePlansCol.get());
+
+  // Partial update on permanent plan
+  await assertSucceeds(
+    alicePlansCol.doc("permanent").update({
+      salaryCents: 5500000,
+      savingsGoalCents: 1200000,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject savingsGoalCents > salaryCents
+  await assertFails(
+    alicePlansCol.doc("2026-12").set({
+      userId: ALICE_UID,
+      planScope: "2026-12",
+      salaryCents: 100000,
+      savingsGoalCents: 150000,
+      permanent: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Reject invalid planId or mismatched permanent boolean
+  await assertFails(
+    alicePlansCol.doc("invalid_id").set({
+      userId: ALICE_UID,
+      planScope: "invalid_id",
+      salaryCents: 100000,
+      savingsGoalCents: 10000,
+      permanent: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    alicePlansCol.doc("2026-12").set({
+      userId: ALICE_UID,
+      planScope: "2026-12",
+      salaryCents: 100000,
+      savingsGoalCents: 10000,
+      permanent: true,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Reject cross-user access by Bob
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("salaryPlans").get()
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("salaryPlans")
+      .doc("permanent")
+      .update({ salaryCents: 1, updatedAt: new Date(Date.now() - 500) })
+  );
+
+  // Owner delete succeeds
+  await assertSucceeds(alicePlansCol.doc("2026-11").delete());
 });

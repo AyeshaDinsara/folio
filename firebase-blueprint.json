@@ -145,9 +145,34 @@
             "USD", "EUR", "GBP",
             "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "TWD",
             "AED", "SAR", "QAR", "THB", "MYR", "IDR", "PHP",
-            "VND", "PKR", "BDT", "LKR", "NPR"
+            "VND", "PKR", "BDT", "LKR", "NPR",
+            "AFN", "ALL", "AMD", "ANG", "AOA", "ARS", "AUD", "AWG", "AZN",
+            "BAM", "BBD", "BGN", "BHD", "BIF", "BMD", "BND", "BOB", "BRL", "BSD", "BTN", "BWP", "BYN", "BZD",
+            "CAD", "CDF", "CHF", "CLP", "COP", "CRC", "CUP", "CVE", "CZK",
+            "DJF", "DKK", "DOP", "DZD",
+            "EGP", "ERN", "ETB",
+            "FJD", "FKP",
+            "GEL", "GHS", "GIP", "GMD", "GNF", "GTQ", "GYD",
+            "HNL", "HTG", "HUF",
+            "ILS", "IQD", "IRR", "ISK",
+            "JMD", "JOD",
+            "KES", "KGS", "KHR", "KMF", "KPW", "KWD", "KYD", "KZT",
+            "LAK", "LBP", "LRD", "LSL", "LYD",
+            "MAD", "MDL", "MGA", "MKD", "MMK", "MNT", "MOP", "MRU", "MUR", "MVR", "MWK", "MXN", "MZN",
+            "NAD", "NGN", "NIO", "NOK", "NZD",
+            "OMR",
+            "PAB", "PEN", "PGK", "PLN", "PYG",
+            "RON", "RSD", "RUB", "RWF",
+            "SBD", "SCR", "SDG", "SEK", "SHP", "SLE", "SOS", "SRD", "SSP", "STN", "SYP", "SZL",
+            "TJS", "TMT", "TND", "TOP", "TRY", "TTD", "TZS",
+            "UAH", "UGX", "UYU", "UZS",
+            "VES", "VUV",
+            "WST",
+            "XAF", "XCD", "XCG", "XOF", "XPF",
+            "YER",
+            "ZAR", "ZMW", "ZWG"
           ],
-          "description": "Selected ISO currency code for displaying and entering amounts."
+          "description": "Selected ISO-4217 currency code for displaying and entering amounts."
         },
         "createdAt": {
           "type": "string",
@@ -163,6 +188,52 @@
       "required": [
         "userId",
         "currencyCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SalaryPlan": {
+      "title": "SalaryPlan",
+      "description": "Monthly salary, savings goal, and permanent-vs-single-month recurrence setting.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the plan owner."
+        },
+        "planScope": {
+          "type": "string",
+          "description": "Either 'permanent' for recurring monthly plan or a YYYY-MM month key for a month-specific plan."
+        },
+        "salaryCents": {
+          "type": "integer",
+          "description": "Monthly salary / income in minor currency units, strictly positive."
+        },
+        "savingsGoalCents": {
+          "type": "integer",
+          "description": "Monthly target amount to save in minor currency units (0 to salaryCents)."
+        },
+        "permanent": {
+          "type": "boolean",
+          "description": "Whether this salary & savings plan automatically carries over to every month."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (clients must submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (clients must submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "planScope",
+        "salaryCents",
+        "savingsGoalCents",
+        "permanent",
         "createdAt",
         "updatedAt"
       ]
@@ -186,6 +257,12 @@
         "$ref": "#/entities/UserPreferences"
       },
       "description": "User-isolated preferences document (preferences)."
+    },
+    "/users/{userId}/salaryPlans/{planId}": {
+      "schema": {
+        "$ref": "#/entities/SalaryPlan"
+      },
+      "description": "User-isolated permanent or month-specific salary and savings plans keyed by 'permanent' or YYYY-MM."
     }
   }
 }

@@ -60,6 +60,13 @@ class ExpenseRepository(
                 }
             }
 
+    fun observeSalaryPlans(userId: String): Flow<List<SalaryPlan>> =
+        db.collection("users").document(userId).collection("salaryPlans")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(SalaryPlan::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+
     suspend fun addExpense(
         userId: String,
         amountCents: Long,
@@ -269,6 +276,85 @@ class ExpenseRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertSalaryPlan(
+        userId: String,
+        monthKey: String,
+        salaryCents: Long,
+        savingsGoalCents: Long,
+        permanent: Boolean,
+    ): Result<Unit> {
+        val planScope = if (permanent) SalaryPlan.PERMANENT_SCOPE else monthKey
+        val docPath = "users/$userId/salaryPlans/$planScope"
+        return try {
+            val uid = requireUserId(userId)
+            require(salaryCents in 1L..10_000_000_000_000L) { "Salary must be greater than 0" }
+            require(savingsGoalCents in 0L..salaryCents) { "Savings goal must be between 0 and your salary" }
+            require(monthKey.matches(Regex("^[0-9]{4}-[0-9]{2}$"))) { "Invalid month format" }
+
+            val colRef = db.collection("users").document(uid).collection("salaryPlans")
+            val docRef = colRef.document(planScope)
+            val existingSnap = docRef.get().await()
+
+            if (existingSnap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "salaryCents" to salaryCents,
+                        "savingsGoalCents" to savingsGoalCents,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "planScope" to planScope,
+                        "salaryCents" to salaryCents,
+                        "savingsGoalCents" to savingsGoalCents,
+                        "permanent" to permanent,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+
+            // If user explicitly saved as Permanent, clear any month-specific override on this month so permanent applies immediately
+            if (permanent) {
+                val monthRef = colRef.document(monthKey)
+                if (monthRef.get().await().exists()) {
+                    monthRef.delete().await()
+                }
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSalaryPlan(userId: String, planScope: String): Result<Unit> {
+        val docPath = "users/$userId/salaryPlans/$planScope"
+        return try {
+            val uid = requireUserId(userId)
+            require(
+                planScope == SalaryPlan.PERMANENT_SCOPE ||
+                    planScope.matches(Regex("^[0-9]{4}-[0-9]{2}$"))
+            ) { "Invalid salary plan scope" }
+            db.collection("users").document(uid)
+                .collection("salaryPlans").document(planScope)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }

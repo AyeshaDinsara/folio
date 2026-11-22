@@ -15,11 +15,11 @@
     <string name="feature_auto_cat_desc">Gemini classifies merchants and notes into spending categories as you type.</string>
     <string name="feature_budget_alerts_title">Monthly Budget Alerts</string>
     <string name="feature_budget_alerts_desc">Set category limits and get warned as you approach or exceed them.</string>
-    <string name="feature_insights_title">Deep Spending Advisor</string>
-    <string name="feature_insights_desc">Ask complex questions about your month with high-thinking Gemini analysis.</string>
+    <string name="feature_insights_title">Salary &amp; Savings Goals</string>
+    <string name="feature_insights_desc">Set a monthly salary, lock in a savings goal, and track what is left to spend.</string>
     <string name="nav_ledger">Ledger</string>
     <string name="nav_budgets">Budgets</string>
-    <string name="nav_insights">Insights</string>
+    <string name="nav_profile">Profile</string>
     <string name="add_expense">Add Expense</string>
     <string name="edit_expense">Edit Expense</string>
     <string name="set_budget">Set Budget</string>

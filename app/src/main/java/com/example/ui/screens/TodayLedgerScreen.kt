@@ -71,6 +71,7 @@ fun TodayLedgerScreen(
     onShiftMonth: (Int) -> Unit,
     onEditExpense: (Expense) -> Unit,
     onOpenBudgets: () -> Unit,
+    onEditSalaryPlan: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val folioColors = LocalFolioColors.current
@@ -228,6 +229,16 @@ fun TodayLedgerScreen(
                     }
                 }
             }
+        }
+
+        // Salary, Savings Goal & Available-to-Spend Tracker
+        item(key = "salary_cashflow_summary") {
+            SalaryCashflowCard(
+                summary = data.salaryCashflow,
+                monthLabel = DateUtils.formatMonthLabel(data.selectedMonthKey),
+                currency = data.currency,
+                onEditPlan = onEditSalaryPlan,
+            )
         }
 
         // Active Budget Warning / Exceeded Alerts Strip

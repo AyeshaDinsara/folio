@@ -84,15 +84,87 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    function isValidCoreOrAsianCurrency(code) {
+      return code in [
+        'USD', 'EUR', 'GBP',
+        'INR', 'JPY', 'CNY', 'KRW', 'SGD', 'HKD', 'TWD',
+        'AED', 'SAR', 'QAR', 'THB', 'MYR', 'IDR', 'PHP',
+        'VND', 'PKR', 'BDT', 'LKR', 'NPR'
+      ];
+    }
+
+    function isValidWorldCurrencyAM(code) {
+      return code in [
+        'AFN', 'ALL', 'AMD', 'ANG', 'AOA', 'ARS', 'AUD', 'AWG', 'AZN',
+        'BAM', 'BBD', 'BGN', 'BHD', 'BIF', 'BMD', 'BND', 'BOB', 'BRL', 'BSD', 'BTN', 'BWP', 'BYN', 'BZD',
+        'CAD', 'CDF', 'CHF', 'CLP', 'COP', 'CRC', 'CUP', 'CVE', 'CZK',
+        'DJF', 'DKK', 'DOP', 'DZD',
+        'EGP', 'ERN', 'ETB',
+        'FJD', 'FKP',
+        'GEL', 'GHS', 'GIP', 'GMD', 'GNF', 'GTQ', 'GYD',
+        'HNL', 'HTG', 'HUF',
+        'ILS', 'IQD', 'IRR', 'ISK',
+        'JMD', 'JOD',
+        'KES', 'KGS', 'KHR', 'KMF', 'KPW', 'KWD', 'KYD', 'KZT',
+        'LAK', 'LBP', 'LRD', 'LSL', 'LYD',
+        'MAD', 'MDL', 'MGA', 'MKD', 'MMK', 'MNT', 'MOP', 'MRU', 'MUR', 'MVR', 'MWK', 'MXN', 'MZN'
+      ];
+    }
+
+    function isValidWorldCurrencyNZ(code) {
+      return code in [
+        'NAD', 'NGN', 'NIO', 'NOK', 'NZD',
+        'OMR',
+        'PAB', 'PEN', 'PGK', 'PLN', 'PYG',
+        'RON', 'RSD', 'RUB', 'RWF',
+        'SBD', 'SCR', 'SDG', 'SEK', 'SHP', 'SLE', 'SOS', 'SRD', 'SSP', 'STN', 'SYP', 'SZL',
+        'TJS', 'TMT', 'TND', 'TOP', 'TRY', 'TTD', 'TZS',
+        'UAH', 'UGX', 'UYU', 'UZS',
+        'VES', 'VUV',
+        'WST',
+        'XAF', 'XCD', 'XCG', 'XOF', 'XPF',
+        'YER',
+        'ZAR', 'ZMW', 'ZWG'
+      ];
+    }
+
+    function isValidCurrencyCode(code) {
+      return isValidCoreOrAsianCurrency(code) ||
+             isValidWorldCurrencyAM(code) ||
+             isValidWorldCurrencyNZ(code);
+    }
+
     function isValidUserPreferences(data, userId) {
       return data.userId is string &&
              data.userId == userId &&
-             data.currencyCode in [
-               'USD', 'EUR', 'GBP',
-               'INR', 'JPY', 'CNY', 'KRW', 'SGD', 'HKD', 'TWD',
-               'AED', 'SAR', 'QAR', 'THB', 'MYR', 'IDR', 'PHP',
-               'VND', 'PKR', 'BDT', 'LKR', 'NPR'
-             ] &&
+             data.currencyCode is string &&
+             isValidCurrencyCode(data.currencyCode) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidSalaryPlanId(planId) {
+      return isValidId(planId) &&
+             (planId == 'permanent' || planId.matches('^[0-9]{4}-[0-9]{2}$'));
+    }
+
+    function isValidSalaryPlan(data, userId, planId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.planScope is string &&
+             data.planScope.size() >= 7 &&
+             data.planScope.size() <= 16 &&
+             data.planScope == planId &&
+             data.salaryCents is int &&
+             data.salaryCents > 0 &&
+             data.salaryCents <= 10000000000000 &&
+             data.savingsGoalCents is int &&
+             data.savingsGoalCents >= 0 &&
+             data.savingsGoalCents <= data.salaryCents &&
+             data.permanent is bool &&
+             data.permanent == (planId == 'permanent') &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
              data.updatedAt is timestamp &&
@@ -213,6 +285,45 @@ service cloud.firestore {
                          'updatedAt'
                        ]);
       allow delete: if isOwner(userId) && settingId == 'preferences';
+    }
+
+    match /users/{userId}/salaryPlans/{planId} {
+      allow get: if isOwner(userId) && isValidSalaryPlanId(planId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidSalaryPlanId(planId) &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'planScope',
+                         'salaryCents',
+                         'savingsGoalCents',
+                         'permanent',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'planScope',
+                         'salaryCents',
+                         'savingsGoalCents',
+                         'permanent',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       isValidSalaryPlan(incoming(), userId, planId);
+      allow update: if isOwner(userId) &&
+                       isValidSalaryPlanId(planId) &&
+                       isValidSalaryPlan(incoming(), userId, planId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().planScope == existing().planScope &&
+                       incoming().permanent == existing().permanent &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'salaryCents',
+                         'savingsGoalCents',
+                         'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidSalaryPlanId(planId);
     }
   }
 }

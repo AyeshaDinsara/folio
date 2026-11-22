@@ -83,11 +83,29 @@ val FolioShapes = Shapes(
 
 @Composable
 fun FolioTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeSettings: AppThemeSettings = AppThemeSettings(),
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val semanticColors = if (darkTheme) DarkFolioSemanticColors else LightFolioSemanticColors
+    val darkTheme = when (themeSettings.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val palette = themeSettings.activePalette
+    val colorScheme = if (palette.id == BlogColorPalettes.FOLIO_EMERALD.id) {
+        if (darkTheme) DarkColorScheme else LightColorScheme
+    } else {
+        ThemeColorUtils.buildMaterialColorScheme(palette, darkTheme)
+    }
+    val baseSemantic = if (darkTheme) DarkFolioSemanticColors else LightFolioSemanticColors
+    val semanticColors = if (palette.id == BlogColorPalettes.FOLIO_EMERALD.id) {
+        baseSemantic
+    } else {
+        baseSemantic.copy(
+            aiSparkle = colorScheme.secondary,
+            aiSparkleContainer = colorScheme.secondaryContainer,
+        )
+    }
 
     CompositionLocalProvider(LocalFolioColors provides semanticColors) {
         MaterialTheme(

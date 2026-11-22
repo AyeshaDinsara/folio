@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,20 +19,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -40,7 +38,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,7 +47,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -79,6 +75,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.data.DataStoreUserSettingsStore
+import com.example.data.UserSettingsStore
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,8 +97,11 @@ import com.example.data.MoneyFormatter
 import com.example.ui.screens.BudgetEditSheet
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.ExpenseEntrySheet
-import com.example.ui.screens.InsightsScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.SalaryPlanSheet
+import com.example.ui.screens.ThemeCustomizerSheet
 import com.example.ui.screens.TodayLedgerScreen
+import com.example.ui.theme.AppThemeSettings
 import com.example.viewmodel.DataUiState
 import com.example.viewmodel.ExpenseTrackerViewModel
 import com.google.firebase.Firebase
@@ -112,6 +112,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 
 enum class FolioTab(
     val labelRes: Int,
@@ -120,7 +121,7 @@ enum class FolioTab(
 ) {
     LEDGER(R.string.nav_ledger, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
     BUDGETS(R.string.nav_budgets, Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
-    INSIGHTS(R.string.nav_insights, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
+    PROFILE(R.string.nav_profile, Icons.Rounded.Person, Icons.Outlined.Person),
 }
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
@@ -132,28 +133,77 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 }
 
 @Composable
-fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
+fun AppNavigation(
+    auth: FirebaseAuth = Firebase.auth,
+    settingsStore: UserSettingsStore? = null,
+    themeSettings: AppThemeSettings? = null,
+) {
+    val context = LocalContext.current
+    val resolvedSettingsStore = settingsStore ?: remember(context) {
+        DataStoreUserSettingsStore(context.applicationContext)
+    }
+    val observedThemeSettings by resolvedSettingsStore.observeThemeSettings().collectAsStateWithLifecycle(
+        initialValue = AppThemeSettings()
+    )
+    val activeThemeSettings = themeSettings ?: observedThemeSettings
+    val scope = rememberCoroutineScope()
+    var showThemeSheet by remember { mutableStateOf(false) }
+
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
+    val observedUserCurrency by resolvedSettingsStore
+        .observePrimaryCurrency(user?.uid.orEmpty())
+        .collectAsStateWithLifecycle(initialValue = CurrencyOption.USD)
+    val previewCurrency = observedUserCurrency ?: CurrencyOption.USD
+
     if (user == null) {
-        AuthScreen(onAuthSuccess = {})
+        AuthScreen(
+            onAuthSuccess = {},
+            onOpenThemeCustomizer = { showThemeSheet = true },
+        )
     } else {
         key(user.uid) {
             FolioAuthenticatedShell(
                 currentUserId = user.uid,
                 userEmail = user.email,
                 userDisplayName = user.displayName,
+                settingsStore = resolvedSettingsStore,
+                themeSettings = activeThemeSettings,
+                onOpenThemeCustomizer = { showThemeSheet = true },
             )
         }
     }
+
+    if (showThemeSheet) {
+        ThemeCustomizerSheet(
+            themeSettings = activeThemeSettings,
+            previewCurrency = previewCurrency,
+            onSelectThemeMode = { mode ->
+                scope.launch { resolvedSettingsStore.saveThemeMode(mode) }
+            },
+            onSelectPalette = { palette ->
+                scope.launch { resolvedSettingsStore.selectPalette(palette) }
+            },
+            onSaveCustomPalette = { customPalette ->
+                scope.launch { resolvedSettingsStore.saveCustomPalette(customPalette) }
+            },
+            onDeleteCustomPalette = { paletteId ->
+                scope.launch { resolvedSettingsStore.deleteCustomPalette(paletteId) }
+            },
+            onDismiss = { showThemeSheet = false },
+        )
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FolioAuthenticatedShell(
     currentUserId: String,
     userEmail: String?,
     userDisplayName: String?,
+    settingsStore: UserSettingsStore,
+    themeSettings: AppThemeSettings,
+    onOpenThemeCustomizer: () -> Unit,
 ) {
     val viewModel: ExpenseTrackerViewModel = viewModel(
         key = currentUserId,
@@ -168,7 +218,7 @@ private fun FolioAuthenticatedShell(
                     repository = ExpenseRepository(db),
                     aiService = GeminiExpenseAiService(),
                     currentUserId = currentUserId,
-                    settingsStore = DataStoreUserSettingsStore(app.applicationContext),
+                    settingsStore = settingsStore,
                 )
             }
         }
@@ -178,13 +228,11 @@ private fun FolioAuthenticatedShell(
     val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
     val categoryFilter by viewModel.selectedCategoryFilter.collectAsStateWithLifecycle()
     val categorizationState by viewModel.categorizationState.collectAsStateWithLifecycle()
-    val insightState by viewModel.insightState.collectAsStateWithLifecycle()
     val mutationError by viewModel.mutationError.collectAsStateWithLifecycle()
     val thresholdEvent by viewModel.thresholdEvent.collectAsStateWithLifecycle()
     val currencySavedEvent by viewModel.currencySavedEvent.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(FolioTab.LEDGER) }
-    var showAccountDialog by remember { mutableStateOf(false) }
     var showCurrencyPickerDialog by remember { mutableStateOf(false) }
 
     // Expense sheet state
@@ -195,6 +243,9 @@ private fun FolioAuthenticatedShell(
     var showBudgetSheet by remember { mutableStateOf(false) }
     var budgetInitialCategory by remember { mutableStateOf(ExpenseCategory.ENTERTAINMENT) }
     var editingBudget by remember { mutableStateOf<CategoryBudget?>(null) }
+
+    // Salary & savings plan sheet state
+    var showSalaryPlanSheet by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -262,13 +313,13 @@ private fun FolioAuthenticatedShell(
                             )
                         }
                         IconButton(
-                            onClick = { showAccountDialog = true },
-                            modifier = Modifier.testTag("account_settings_button")
+                            onClick = onOpenThemeCustomizer,
+                            modifier = Modifier.testTag("topbar_theme_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = "Account and currency settings",
-                                tint = MaterialTheme.colorScheme.onSurface
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = "App theme and colors",
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     },
@@ -359,7 +410,7 @@ private fun FolioAuthenticatedShell(
                             }
                         }
 
-                        FolioTab.INSIGHTS -> Unit
+                        FolioTab.PROFILE -> Unit
                     }
                 }
             },
@@ -450,6 +501,7 @@ private fun FolioAuthenticatedShell(
                                         showExpenseSheet = true
                                     },
                                     onOpenBudgets = { currentTab = FolioTab.BUDGETS },
+                                    onEditSalaryPlan = { showSalaryPlanSheet = true },
                                     modifier = contentModifier,
                                 )
 
@@ -465,13 +517,24 @@ private fun FolioAuthenticatedShell(
                                         editingBudget = progress.budget
                                         showBudgetSheet = true
                                     },
+                                    onEditSalaryPlan = { showSalaryPlanSheet = true },
                                     modifier = contentModifier,
                                 )
 
-                                FolioTab.INSIGHTS -> InsightsScreen(
+                                FolioTab.PROFILE -> ProfileScreen(
+                                    userDisplayName = userDisplayName,
+                                    userEmail = userEmail,
                                     data = data,
-                                    insightState = insightState,
-                                    onAskAdvisor = viewModel::askSpendingAdvisor,
+                                    settingsState = settingsState,
+                                    themeSettings = themeSettings,
+                                    onSelectCurrency = viewModel::updateCurrency,
+                                    onOpenCurrencyPicker = { showCurrencyPickerDialog = true },
+                                    onOpenThemeCustomizer = onOpenThemeCustomizer,
+                                    onEditSalaryPlan = { showSalaryPlanSheet = true },
+                                    onOpenBudgets = { currentTab = FolioTab.BUDGETS },
+                                    onSignOut = {
+                                        signOut(credentialManager = credentialManager, scope = scope)
+                                    },
                                     modifier = contentModifier,
                                 )
                             }
@@ -551,169 +614,73 @@ private fun FolioAuthenticatedShell(
         )
     }
 
-    if (showAccountDialog) {
-        val activeCurrency = settingsState.primaryCurrency
-        val quickAsianCurrencies = remember {
-            listOf(
-                CurrencyOption.INR,
-                CurrencyOption.JPY,
-                CurrencyOption.SGD,
-                CurrencyOption.CNY,
-                CurrencyOption.KRW,
-                CurrencyOption.THB,
-                CurrencyOption.MYR,
-                CurrencyOption.IDR,
-                CurrencyOption.AED,
-            )
-        }
-        AlertDialog(
-            onDismissRequest = { showAccountDialog = false },
-            title = { Text("Settings & Account") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = userDisplayName?.takeIf { it.isNotBlank() } ?: "Signed-in Account",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    if (!userEmail.isNullOrBlank()) {
-                        Text(
-                            text = userEmail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.currency_title),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .clickable {
-                                showAccountDialog = false
-                                showCurrencyPickerDialog = true
-                            }
-                            .testTag("open_currency_picker_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CurrencyExchange,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "${activeCurrency.code} (${activeCurrency.symbol})",
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                    Text(
-                                        text = "${activeCurrency.currencyName} • ${if (activeCurrency.fractionDigits == 0) "Whole units" else "2 decimals"}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "All (${settingsState.asianCurrencies.size + settingsState.globalCurrencies.size})",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
+    if (showSalaryPlanSheet && currentData != null) {
+        SalaryPlanSheet(
+            selectedMonthKey = currentData.selectedMonthKey,
+            currency = currentData.currency,
+            existingSummary = currentData.salaryCashflow,
+            monthSpentCents = currentData.monthTotalCents,
+            onSave = { salaryCents, savingsGoalCents, permanent ->
+                viewModel.upsertSalaryPlan(
+                    salaryCents = salaryCents,
+                    savingsGoalCents = savingsGoalCents,
+                    permanent = permanent,
+                    onSaved = {
+                        showSalaryPlanSheet = false
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                message = if (permanent) {
+                                    "Permanent monthly salary & savings plan saved."
+                                } else {
+                                    "Salary & savings plan saved for ${com.example.data.DateUtils.formatMonthLabel(currentData.selectedMonthKey)}."
+                                },
+                                duration = SnackbarDuration.Short,
                             )
                         }
                     }
-                    Text(
-                        text = "Quick switch Asian currencies (updates all inputs & budget totals):",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        quickAsianCurrencies.forEach { option ->
-                            val isSelected = activeCurrency == option
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { viewModel.updateCurrency(option) },
-                                label = { Text("${option.code} ${option.symbol}") },
-                                leadingIcon = if (isSelected) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else null,
-                                modifier = Modifier.testTag("quick_currency_${option.code.lowercase()}")
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showAccountDialog = false
-                            signOut(credentialManager = credentialManager, scope = scope)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("sign_out_button")
-                    ) {
-                        Text(stringResource(R.string.sign_out))
-                    }
-                }
+                )
             },
-            confirmButton = {
-                TextButton(onClick = { showAccountDialog = false }) {
-                    Text("Done")
-                }
-            }
+            onDelete = { planScope ->
+                viewModel.deleteSalaryPlan(
+                    planScope = planScope,
+                    onDeleted = {
+                        showSalaryPlanSheet = false
+                    }
+                )
+            },
+            onDismiss = { showSalaryPlanSheet = false },
         )
     }
 
     if (showCurrencyPickerDialog) {
         val activeCurrency = settingsState.primaryCurrency
         var searchQuery by remember { mutableStateOf("") }
-        val asianCurrencies = remember(searchQuery, settingsState.asianCurrencies) {
-            val q = searchQuery.trim().lowercase()
-            if (q.isEmpty()) settingsState.asianCurrencies
-            else settingsState.asianCurrencies.filter {
-                it.code.lowercase().contains(q) ||
-                    it.currencyName.lowercase().contains(q) ||
-                    it.symbol.lowercase().contains(q)
+        var selectedSubRegion by remember { mutableStateOf<String?>(null) }
+        val subRegions = remember {
+            listOf("Asia", "Middle East", "Europe", "Americas", "Africa", "Oceania")
+        }
+        val asianCurrencies = remember(searchQuery, selectedSubRegion, settingsState.asianCurrencies) {
+            settingsState.asianCurrencies.filter { option ->
+                (selectedSubRegion == null || option.subRegion == selectedSubRegion) &&
+                    option.matchesQuery(searchQuery)
             }
         }
-        val globalCurrencies = remember(searchQuery, settingsState.globalCurrencies) {
-            val q = searchQuery.trim().lowercase()
-            if (q.isEmpty()) settingsState.globalCurrencies
-            else settingsState.globalCurrencies.filter {
-                it.code.lowercase().contains(q) ||
-                    it.currencyName.lowercase().contains(q) ||
-                    it.symbol.lowercase().contains(q)
+        val globalCurrencies = remember(searchQuery, selectedSubRegion, settingsState.globalCurrencies) {
+            settingsState.globalCurrencies.filter { option ->
+                (selectedSubRegion == null || option.subRegion == selectedSubRegion) &&
+                    option.matchesQuery(searchQuery)
             }
         }
 
         AlertDialog(
             onDismissRequest = { showCurrencyPickerDialog = false },
-            title = { Text("Primary Currency") },
+            title = { Text("Global Currencies (${CurrencyOption.entries.size})") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search Asia or global (e.g. INR, JPY, SGD)") },
+                        placeholder = { Text("Search country, code, or currency") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
@@ -727,53 +694,91 @@ private fun FolioAuthenticatedShell(
                             .testTag("currency_search_input"),
                         shape = MaterialTheme.shapes.small
                     )
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (asianCurrencies.isNotEmpty()) {
-                            item(key = "header_asia") {
-                                Text(
-                                    text = "ASIA",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
-                                )
-                            }
-                            items(asianCurrencies, key = { it.code }) { option ->
-                                CurrencyOptionRow(
-                                    option = option,
-                                    selected = activeCurrency == option,
-                                    onClick = {
-                                        viewModel.updateCurrency(option)
-                                        showCurrencyPickerDialog = false
-                                    }
-                                )
-                            }
+                        item(key = "region_all") {
+                            androidx.compose.material3.FilterChip(
+                                selected = selectedSubRegion == null,
+                                onClick = { selectedSubRegion = null },
+                                label = { Text("All") },
+                                modifier = Modifier.testTag("currency_region_all")
+                            )
                         }
-                        if (globalCurrencies.isNotEmpty()) {
-                            item(key = "header_global") {
-                                if (asianCurrencies.isNotEmpty()) {
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        items(subRegions, key = { it }) { region ->
+                            androidx.compose.material3.FilterChip(
+                                selected = selectedSubRegion == region,
+                                onClick = {
+                                    selectedSubRegion = if (selectedSubRegion == region) null else region
+                                },
+                                label = { Text(region) },
+                                modifier = Modifier.testTag("currency_region_${region.lowercase().replace(" ", "_")}")
+                            )
+                        }
+                    }
+                    if (asianCurrencies.isEmpty() && globalCurrencies.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No matching country or currency found.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (asianCurrencies.isNotEmpty()) {
+                                item(key = "header_asia") {
+                                    Text(
+                                        text = "POPULAR IN ASIA (${asianCurrencies.size})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                                    )
                                 }
-                                Text(
-                                    text = "GLOBAL",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-                                )
+                                items(asianCurrencies, key = { it.code }) { option ->
+                                    CurrencyOptionRow(
+                                        option = option,
+                                        selected = activeCurrency == option,
+                                        onClick = {
+                                            viewModel.updateCurrency(option)
+                                            showCurrencyPickerDialog = false
+                                        }
+                                    )
+                                }
                             }
-                            items(globalCurrencies, key = { it.code }) { option ->
-                                CurrencyOptionRow(
-                                    option = option,
-                                    selected = activeCurrency == option,
-                                    onClick = {
-                                        viewModel.updateCurrency(option)
-                                        showCurrencyPickerDialog = false
+                            if (globalCurrencies.isNotEmpty()) {
+                                item(key = "header_global") {
+                                    if (asianCurrencies.isNotEmpty()) {
+                                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                                     }
-                                )
+                                    Text(
+                                        text = "WORLDWIDE CURRENCIES (${globalCurrencies.size})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                                    )
+                                }
+                                items(globalCurrencies, key = { it.code }) { option ->
+                                    CurrencyOptionRow(
+                                        option = option,
+                                        selected = activeCurrency == option,
+                                        onClick = {
+                                            viewModel.updateCurrency(option)
+                                            showCurrencyPickerDialog = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -818,22 +823,45 @@ private fun CurrencyOptionRow(
                     text = option.symbol,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.width(38.dp)
+                    maxLines = 1,
+                    modifier = Modifier.width(46.dp)
                 )
-                Column {
-                    Text(
-                        text = option.code,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = option.code,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "• ${option.subRegion}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Text(
                         text = option.currencyName,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
+                    if (option.countries.isNotBlank()) {
+                        Text(
+                            text = option.countries,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             if (selected) {
+                Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "Selected",

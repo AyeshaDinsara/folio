@@ -1,22 +1,16 @@
 package com.example.ai
 
 import android.util.Log
-import com.example.data.BudgetProgress
-import com.example.data.CurrencyOption
-import com.example.data.DateUtils
-import com.example.data.Expense
 import com.example.data.ExpenseCategory
-import com.example.data.MoneyFormatter
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
-import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
@@ -47,23 +41,11 @@ class GeminiExpenseAiService {
 
     // Ultra-fast model for automatic expense categorization with structured JSON schema
     private val categorizerModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.1-flash-lite",
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = CATEGORIZER_MODEL_ID,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = categorizationSchema
-            }
-        )
-    }
-
-    // Deep reasoning model with ThinkingLevel.HIGH and no maxOutputTokens cap for complex financial insights
-    private val advisorModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-4-carbon",
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.HIGH
-                }
             }
         )
     }
@@ -72,8 +54,8 @@ class GeminiExpenseAiService {
         merchantInput: String,
         descriptionInput: String,
         amountHint: String?,
-    ): Result<CategorizationSuggestion> {
-        return try {
+    ): Result<CategorizationSuggestion> = withContext(Dispatchers.IO) {
+        try {
             val combined = buildString {
                 if (merchantInput.isNotBlank()) append("Merchant/Title: ${merchantInput.trim()}. ")
                 if (descriptionInput.isNotBlank()) append("Description: ${descriptionInput.trim()}. ")
@@ -122,82 +104,39 @@ class GeminiExpenseAiService {
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Auto-categorization timed out", e)
-            Result.failure(IllegalStateException("Auto-categorization timed out. You can still pick a category below."))
+            Result.failure(IllegalStateException("Auto-categorization timed out. You can still pick a category below.", e))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Auto-categorization failed", e)
-            Result.failure(e)
+            Result.failure(IllegalStateException(formatAiError(e, "Could not auto-categorize right now."), e))
         }
     }
 
-    fun streamFinancialInsight(
-        userQuestion: String,
-        monthKey: String,
-        currency: CurrencyOption,
-        monthExpenses: List<Expense>,
-        budgetProgress: List<BudgetProgress>,
-    ): Flow<String> = flow {
-        val monthLabel = DateUtils.formatMonthLabel(monthKey)
-        val totalSpentCents = monthExpenses.sumOf { it.amountCents }
-        val categoryTotals = monthExpenses
-            .groupBy { it.categoryEnum }
-            .mapValues { (_, list) -> list.sumOf { it.amountCents } }
-            .entries
-            .sortedByDescending { it.value }
+    companion object {
+        const val CATEGORIZER_MODEL_ID = "gemini-3.5-flash-lite"
 
-        val categoryBreakdown = if (categoryTotals.isEmpty()) {
-            "No expenses recorded yet for $monthLabel."
-        } else {
-            categoryTotals.joinToString("\n") { (cat, cents) ->
-                "- ${cat.displayName}: ${MoneyFormatter.formatCents(cents, currency)} (${monthExpenses.count { it.categoryEnum == cat }} entries)"
+        fun formatAiError(error: Throwable, fallbackMessage: String): String {
+            if (error is TimeoutCancellationException) {
+                return "Request timed out. Please check your connection and try again."
             }
-        }
+            val raw = generateSequence(error) { it.cause }
+                .mapNotNull { it.localizedMessage ?: it.message }
+                .firstOrNull { it.isNotBlank() }
+                ?.trim()
+                .orEmpty()
 
-        val budgetSummary = if (budgetProgress.isEmpty()) {
-            "No monthly category budgets configured yet."
-        } else {
-            budgetProgress.joinToString("\n") { bp ->
-                "- ${bp.category.displayName}: spent ${MoneyFormatter.formatCents(bp.spentCents, currency)} of ${MoneyFormatter.formatCents(bp.budget.monthlyLimitCents, currency)} (${bp.percentUsed}%, status=${bp.severity.name})"
+            if (raw.isEmpty()) return fallbackMessage
+            val lower = raw.lowercase()
+            return when {
+                lower.contains("403") || lower.contains("app check") || lower.contains("attestation") ->
+                    "Firebase App Check attestation failed (HTTP 403): $raw"
+                lower.contains("429") || lower.contains("quota") || lower.contains("resource_exhausted") ->
+                    "Gemini quota temporarily exceeded. Please wait a moment and try again."
+                lower.contains("unable to resolve host") || lower.contains("failed to connect") || lower.contains("network") ->
+                    "Network error while contacting Gemini. Check your internet connection and retry."
+                else -> raw
             }
-        }
-
-        val recentEntries = monthExpenses.take(18).joinToString("\n") { exp ->
-            "- ${DateUtils.formatShortDate(exp.expenseDateMillis)} | ${exp.merchant} (${exp.categoryEnum.displayName}): ${MoneyFormatter.formatCents(exp.amountCents, currency)}${if (exp.description.isNotBlank()) " — ${exp.description}" else ""}"
-        }
-
-        val prompt = """
-            You are Folio's personal finance analyst. Give clear, practical, number-backed advice tailored strictly to this user's data. Keep formatting clean using short bullet points and crisp section headings without verbose filler.
-
-            Month: $monthLabel
-            Currency: ${currency.code}
-            Month-to-date total spent: ${MoneyFormatter.formatCents(totalSpentCents, currency)}
-
-            Spending by Category:
-            $categoryBreakdown
-
-            Monthly Category Budgets:
-            $budgetSummary
-
-            Recent Transactions:
-            $recentEntries
-
-            User Question:
-            $userQuestion
-        """.trimIndent()
-
-        val accumulated = StringBuilder()
-        withTimeout(60_000L) {
-            advisorModel.generateContentStream(prompt).collect { chunk ->
-                val text = chunk.text.orEmpty()
-                if (text.isNotEmpty()) {
-                    accumulated.append(text)
-                    emit(accumulated.toString())
-                }
-            }
-        }
-        if (accumulated.isBlank()) {
-            throw IllegalStateException("Gemini returned an empty analysis.")
         }
     }
 }

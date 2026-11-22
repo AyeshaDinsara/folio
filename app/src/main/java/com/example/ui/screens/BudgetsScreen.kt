@@ -47,7 +47,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AlertSeverity
 import com.example.data.BudgetProgress
@@ -67,6 +71,7 @@ fun BudgetsScreen(
     data: FolioDashboardData,
     onAddBudget: (ExpenseCategory) -> Unit,
     onEditBudget: (BudgetProgress) -> Unit,
+    onEditSalaryPlan: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val folioColors = LocalFolioColors.current
@@ -205,6 +210,15 @@ fun BudgetsScreen(
                     }
                 }
             }
+        }
+
+        item(key = "salary_cashflow_summary") {
+            SalaryCashflowCard(
+                summary = data.salaryCashflow,
+                monthLabel = DateUtils.formatMonthLabel(data.selectedMonthKey),
+                currency = data.currency,
+                onEditPlan = onEditSalaryPlan,
+            )
         }
 
         if (data.budgetProgressList.isEmpty()) {
@@ -378,7 +392,10 @@ private fun BudgetProgressCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
@@ -398,15 +415,25 @@ private fun BudgetProgressCard(
                         Text(
                             text = progress.category.displayName,
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Alert at ${progress.budget.warningThresholdPercent}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Budget: ${MoneyFormatter.formatCents(progress.budget.monthlyLimitCents, currency)}",
+                            style = MoneyCompactStyle.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("budget_limit_${progress.category.name.lowercase()}")
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
                     color = statusContainer,
@@ -432,16 +459,33 @@ private fun BudgetProgressCard(
                 }
             }
 
-            LinearProgressIndicator(
-                progress = { animatedFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(9.dp)
-                    .clip(CircleShape),
-                color = statusColor,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                strokeCap = StrokeCap.Round,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LinearProgressIndicator(
+                    progress = { animatedFraction },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(11.dp)
+                        .clip(CircleShape),
+                    color = statusColor,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    strokeCap = StrokeCap.Round,
+                )
+                Text(
+                    text = "${progress.percentUsed}%",
+                    style = MoneyCompactStyle.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = statusColor,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.testTag("budget_percent_${progress.category.name.lowercase()}")
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -449,18 +493,22 @@ private fun BudgetProgressCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${MoneyFormatter.formatCents(progress.spentCents, currency)} / ${MoneyFormatter.formatCents(progress.budget.monthlyLimitCents, currency)}",
+                    text = "${MoneyFormatter.formatCents(progress.spentCents, currency)} spent",
                     style = MoneyCompactStyle,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("budget_spent_${progress.category.name.lowercase()}")
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (progress.remainingCents >= 0L) {
-                        "${MoneyFormatter.formatCents(progress.remainingCents, currency)} left (${progress.percentUsed}%)"
+                        "${MoneyFormatter.formatCents(progress.remainingCents, currency)} left"
                     } else {
-                        "${MoneyFormatter.formatCents(-progress.remainingCents, currency)} over (${progress.percentUsed}%)"
+                        "${MoneyFormatter.formatCents(-progress.remainingCents, currency)} over"
                     },
                     style = MoneyCompactStyle,
-                    color = statusColor
+                    color = statusColor,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.testTag("budget_remaining_${progress.category.name.lowercase()}")
                 )
             }
         }
