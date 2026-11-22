@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">Folio</string>
+    <string name="sign_in_with_google">Continue with Google</string>
+    <string name="auth_sign_in">Sign In</string>
+    <string name="auth_create_account">Create Account</string>
+    <string name="auth_email_label">Email address</string>
+    <string name="auth_password_label">Password</string>
+    <string name="auth_confirm_password_label">Confirm password</string>
+    <string name="auth_name_label">Full name (optional)</string>
+    <string name="auth_forgot_password">Forgot password?</string>
+    <string name="auth_hero_description">Editorial ledger notebook with budget progress arcs</string>
+    <string name="auth_tagline">Daily expenses, effortlessly categorized.</string>
+    <string name="auth_subtitle">Track every purchase, guard your monthly category budgets, and get thoughtful financial clarity.</string>
+    <string name="feature_auto_cat_title">Automatic Categorization</string>
+    <string name="feature_auto_cat_desc">Gemini classifies merchants and notes into spending categories as you type.</string>
+    <string name="feature_budget_alerts_title">Monthly Budget Alerts</string>
+    <string name="feature_budget_alerts_desc">Set category limits and get warned as you approach or exceed them.</string>
+    <string name="feature_insights_title">Deep Spending Advisor</string>
+    <string name="feature_insights_desc">Ask complex questions about your month with high-thinking Gemini analysis.</string>
+    <string name="nav_ledger">Ledger</string>
+    <string name="nav_budgets">Budgets</string>
+    <string name="nav_insights">Insights</string>
+    <string name="add_expense">Add Expense</string>
+    <string name="edit_expense">Edit Expense</string>
+    <string name="set_budget">Set Budget</string>
+    <string name="edit_budget">Edit Budget</string>
+    <string name="today_spend_label">Today</string>
+    <string name="month_spend_label">Month Total</string>
+    <string name="empty_ledger_title">Your ledger is ready</string>
+    <string name="empty_ledger_subtitle">Tap Add Expense below. Just type a merchant or note and Folio will automatically assign its category.</string>
+    <string name="empty_budgets_title">No monthly budgets yet</string>
+    <string name="empty_budgets_subtitle">Set a monthly cap for categories like Entertainment, Shopping, or Dining to get early warning alerts.</string>
+    <string name="sign_out">Sign out</string>
+    <string name="currency_title">Primary Currency</string>
+    <string name="auto_categorize">Auto-Categorize</string>
+</resources>

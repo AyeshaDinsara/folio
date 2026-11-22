@@ -1,0 +1,6 @@
+{
+  "name": "Folio",
+  "description": "Daily expense tracker with Gemini automatic categorization, monthly category budgets with threshold alerts, and deep financial insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
