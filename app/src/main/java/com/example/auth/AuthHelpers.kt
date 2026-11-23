@@ -4,13 +4,20 @@ import android.app.Activity
 import android.content.Context
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,27 +25,22 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,9 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,12 +63,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -76,6 +80,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -378,8 +383,13 @@ fun GoogleSignInButton(
             .fillMaxWidth()
             .height(50.dp)
             .testTag("google_sign_in_button"),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+        ),
         colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
             contentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
@@ -463,134 +473,248 @@ fun AuthScreen(
         }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.background.luminance() < 0.5f
+    val primaryColor = colorScheme.primary
+    val secondaryColor = colorScheme.secondary
+    val tertiaryColor = colorScheme.tertiary
+    val surfaceColor = colorScheme.surface
+    val cardShape = RoundedCornerShape(28.dp)
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = surfaceColor.copy(alpha = if (isDark) 0.46f else 0.72f),
+        unfocusedContainerColor = surfaceColor.copy(alpha = if (isDark) 0.34f else 0.52f),
+        focusedBorderColor = primaryColor,
+        unfocusedBorderColor = colorScheme.outlineVariant.copy(alpha = 0.65f),
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        colorScheme.background,
+                        colorScheme.background.copy(alpha = 0.96f),
+                        primaryColor.copy(alpha = if (isDark) 0.14f else 0.08f),
+                    )
+                )
+            )
+            .drawBehind {
+                // Lightweight ambient gradient orbs behind the translucent glass card (smooth on all Android API levels)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            primaryColor.copy(alpha = if (isDark) 0.24f else 0.18f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.15f, size.height * 0.22f),
+                        radius = size.maxDimension * 0.46f
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            secondaryColor.copy(alpha = if (isDark) 0.20f else 0.16f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.88f, size.height * 0.76f),
+                        radius = size.maxDimension * 0.44f
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            tertiaryColor.copy(alpha = if (isDark) 0.12f else 0.10f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.78f, size.height * 0.18f),
+                        radius = size.maxDimension * 0.30f
+                    )
+                )
+            }
+            .safeDrawingPadding()
+            .imePadding()
     ) {
+        if (onOpenThemeCustomizer != null) {
+            Surface(
+                color = surfaceColor.copy(alpha = if (isDark) 0.55f else 0.72f),
+                shape = CircleShape,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = if (isDark) 0.18f else 0.65f)
+                ),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 16.dp)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = CircleShape,
+                        ambientColor = primaryColor.copy(alpha = 0.16f),
+                        spotColor = primaryColor.copy(alpha = 0.20f)
+                    )
+            ) {
+                IconButton(
+                    onClick = onOpenThemeCustomizer,
+                    modifier = Modifier.testTag("auth_theme_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = "Theme and colors",
+                        tint = primaryColor
+                    )
+                }
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding()
-                .imePadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 22.dp, vertical = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 480.dp)
+                    .widthIn(max = 440.dp)
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
-                if (onOpenThemeCustomizer != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        OutlinedButton(
-                            onClick = onOpenThemeCustomizer,
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.testTag("auth_theme_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Palette,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Theme & Colors")
-                        }
-                    }
-                }
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_ledger_hero_1795318477257),
-                        contentDescription = stringResource(R.string.auth_hero_description),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(136.dp)
-                    )
-                }
-
+                // Minimalist Header: App Name + Short Tagline only
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.primary
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1).sp
+                        ),
+                        color = primaryColor
                     )
                     Text(
                         text = stringResource(R.string.auth_tagline),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = stringResource(R.string.auth_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
 
-                // Email & Password Sign-In / Sign-Up Card
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier.fillMaxWidth()
+                // Subtle Frosted Glass Sign-In / Create Account Window with Soft Shadow
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(
+                            elevation = 18.dp,
+                            shape = cardShape,
+                            ambientColor = primaryColor.copy(alpha = if (isDark) 0.30f else 0.18f),
+                            spotColor = primaryColor.copy(alpha = if (isDark) 0.36f else 0.22f)
+                        )
+                        .clip(cardShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    surfaceColor.copy(alpha = if (isDark) 0.78f else 0.88f),
+                                    surfaceColor.copy(alpha = if (isDark) 0.64f else 0.76f)
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isDark) 0.24f else 0.80f),
+                                    primaryColor.copy(alpha = 0.18f),
+                                    colorScheme.outlineVariant.copy(alpha = 0.28f)
+                                )
+                            ),
+                            shape = cardShape
+                        )
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
+                            .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        SingleChoiceSegmentedButtonRow(
+                        // Modern Glass Pill Mode Selector (Sign In / Create Account)
+                        Surface(
+                            color = colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.50f else 0.65f),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            AuthMode.entries.forEachIndexed { index, mode ->
-                                val selected = authMode == mode
-                                SegmentedButton(
-                                    selected = selected,
-                                    onClick = {
-                                        authMode = mode
-                                        errorMessage = null
-                                        showSwitchToSignIn = false
-                                        infoMessage = null
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = AuthMode.entries.size
-                                    ),
-                                    modifier = Modifier.testTag(
-                                        if (mode == AuthMode.SIGN_IN) "auth_mode_sign_in" else "auth_mode_sign_up"
-                                    )
-                                ) {
-                                    Text(
-                                        text = if (mode == AuthMode.SIGN_IN) {
-                                            stringResource(R.string.auth_sign_in)
-                                        } else {
-                                            stringResource(R.string.auth_create_account)
-                                        }
-                                    )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                AuthMode.entries.forEach { mode ->
+                                    val selected = authMode == mode
+                                    val pillShape = RoundedCornerShape(12.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp)
+                                            .then(
+                                                if (selected) {
+                                                    Modifier.shadow(
+                                                        elevation = 6.dp,
+                                                        shape = pillShape,
+                                                        ambientColor = primaryColor.copy(alpha = 0.22f),
+                                                        spotColor = primaryColor.copy(alpha = 0.28f)
+                                                    )
+                                                } else Modifier
+                                            )
+                                            .clip(pillShape)
+                                            .background(
+                                                if (selected) {
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(
+                                                            primaryColor,
+                                                            secondaryColor.copy(alpha = 0.9f)
+                                                        )
+                                                    )
+                                                } else {
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(Color.Transparent, Color.Transparent)
+                                                    )
+                                                }
+                                            )
+                                            .clickable {
+                                                authMode = mode
+                                                errorMessage = null
+                                                showSwitchToSignIn = false
+                                                infoMessage = null
+                                            }
+                                            .testTag(
+                                                if (mode == AuthMode.SIGN_IN) "auth_mode_sign_in" else "auth_mode_sign_up"
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (mode == AuthMode.SIGN_IN) {
+                                                stringResource(R.string.auth_sign_in)
+                                            } else {
+                                                stringResource(R.string.auth_create_account)
+                                            },
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        AnimatedVisibility(visible = authMode == AuthMode.SIGN_UP) {
+                        AnimatedVisibility(
+                            visible = authMode == AuthMode.SIGN_UP,
+                            enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(150)) + shrinkVertically(tween(200))
+                        ) {
                             OutlinedTextField(
                                 value = displayName,
                                 onValueChange = {
@@ -610,7 +734,8 @@ fun AuthScreen(
                                     capitalization = KeyboardCapitalization.Words,
                                     imeAction = ImeAction.Next
                                 ),
-                                shape = MaterialTheme.shapes.medium,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("auth_name_input")
@@ -638,7 +763,8 @@ fun AuthScreen(
                                 keyboardType = KeyboardType.Email,
                                 imeAction = ImeAction.Next
                             ),
-                            shape = MaterialTheme.shapes.medium,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auth_email_input")
@@ -683,13 +809,18 @@ fun AuthScreen(
                                     if (authMode == AuthMode.SIGN_IN) submitEmailAuth()
                                 }
                             ),
-                            shape = MaterialTheme.shapes.medium,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auth_password_input")
                         )
 
-                        AnimatedVisibility(visible = authMode == AuthMode.SIGN_UP) {
+                        AnimatedVisibility(
+                            visible = authMode == AuthMode.SIGN_UP,
+                            enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(150)) + shrinkVertically(tween(200))
+                        ) {
                             OutlinedTextField(
                                 value = confirmPassword,
                                 onValueChange = {
@@ -713,7 +844,8 @@ fun AuthScreen(
                                 keyboardActions = KeyboardActions(
                                     onDone = { submitEmailAuth() }
                                 ),
-                                shape = MaterialTheme.shapes.medium,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("auth_confirm_password_input")
@@ -748,6 +880,7 @@ fun AuthScreen(
                                         }
                                     },
                                     enabled = !isEmailLoading,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.testTag("auth_forgot_password_button")
                                 ) {
                                     Text(stringResource(R.string.auth_forgot_password))
@@ -757,14 +890,14 @@ fun AuthScreen(
 
                         if (infoMessage != null) {
                             Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = MaterialTheme.shapes.small,
+                                color = colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = infoMessage.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    color = colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
@@ -772,8 +905,8 @@ fun AuthScreen(
 
                         if (errorMessage != null) {
                             Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = MaterialTheme.shapes.small,
+                                color = colorScheme.errorContainer.copy(alpha = 0.90f),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("auth_error_banner")
@@ -785,7 +918,7 @@ fun AuthScreen(
                                     Text(
                                         text = errorMessage.orEmpty(),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        color = colorScheme.onErrorContainer,
                                     )
                                     if (showSwitchToSignIn && authMode == AuthMode.SIGN_UP) {
                                         TextButton(
@@ -805,23 +938,45 @@ fun AuthScreen(
                             }
                         }
 
+                        // Gradient Primary CTA with Soft Elevation Shadow
+                        val ctaShape = RoundedCornerShape(16.dp)
                         Button(
                             onClick = { submitEmailAuth() },
                             enabled = !isEmailLoading,
+                            contentPadding = PaddingValues(0.dp),
+                            shape = ctaShape,
+                            elevation = null,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = colorScheme.onPrimary,
+                                disabledContainerColor = Color.Transparent,
+                                disabledContentColor = colorScheme.onPrimary.copy(alpha = 0.7f),
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
-                                .testTag("auth_submit_button"),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            )
+                                .shadow(
+                                    elevation = if (isEmailLoading) 2.dp else 10.dp,
+                                    shape = ctaShape,
+                                    ambientColor = primaryColor.copy(alpha = 0.25f),
+                                    spotColor = primaryColor.copy(alpha = 0.35f)
+                                )
+                                .background(
+                                    brush = Brush.horizontalGradient(
+                                        colors = if (isEmailLoading) {
+                                            listOf(primaryColor.copy(alpha = 0.55f), secondaryColor.copy(alpha = 0.55f))
+                                        } else {
+                                            listOf(primaryColor, secondaryColor)
+                                        }
+                                    ),
+                                    shape = ctaShape
+                                )
+                                .testTag("auth_submit_button")
                         ) {
                             if (isEmailLoading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(22.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    color = colorScheme.onPrimary,
                                     strokeWidth = 2.dp
                                 )
                             } else {
@@ -831,7 +986,9 @@ fun AuthScreen(
                                     } else {
                                         stringResource(R.string.auth_create_account)
                                     },
-                                    style = MaterialTheme.typography.titleMedium
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 )
                             }
                         }
@@ -841,13 +998,19 @@ fun AuthScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            HorizontalDivider(modifier = Modifier.weight(1f))
+                            HorizontalDivider(
+                                modifier = Modifier.weight(1f),
+                                color = colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
                             Text(
                                 text = "or",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = colorScheme.onSurfaceVariant
                             )
-                            HorizontalDivider(modifier = Modifier.weight(1f))
+                            HorizontalDivider(
+                                modifier = Modifier.weight(1f),
+                                color = colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
                         }
 
                         GoogleSignInButton(
@@ -861,74 +1024,7 @@ fun AuthScreen(
                         )
                     }
                 }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    AuthFeatureRow(
-                        icon = Icons.Rounded.AutoAwesome,
-                        title = stringResource(R.string.feature_auto_cat_title),
-                        subtitle = stringResource(R.string.feature_auto_cat_desc)
-                    )
-                    AuthFeatureRow(
-                        icon = Icons.Rounded.NotificationsActive,
-                        title = stringResource(R.string.feature_budget_alerts_title),
-                        subtitle = stringResource(R.string.feature_budget_alerts_desc)
-                    )
-                    AuthFeatureRow(
-                        icon = Icons.Rounded.PieChart,
-                        title = stringResource(R.string.feature_insights_title),
-                        subtitle = stringResource(R.string.feature_insights_desc)
-                    )
-                }
             }
-        }
-    }
-}
-
-@Composable
-private fun AuthFeatureRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.medium
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(14.dp))
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

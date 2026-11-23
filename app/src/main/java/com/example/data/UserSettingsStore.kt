@@ -23,6 +23,12 @@ interface UserSettingsStore {
     fun observePrimaryCurrency(userId: String): Flow<CurrencyOption?>
     suspend fun savePrimaryCurrency(userId: String, currency: CurrencyOption)
 
+    fun observeResidenceCountry(userId: String): Flow<String?>
+    suspend fun saveResidenceCountry(userId: String, countryCode: String)
+
+    fun observeSyncedCalendarEvents(userId: String, monthKey: String): Flow<List<CalendarHolidayEvent>>
+    suspend fun saveSyncedCalendarEvents(userId: String, monthKey: String, events: List<CalendarHolidayEvent>)
+
     fun observeThemeSettings(): Flow<AppThemeSettings>
     suspend fun saveThemeMode(mode: ThemeMode)
     suspend fun selectPalette(palette: AppColorPalette, switchModeToRecommended: Boolean = true)
@@ -36,6 +42,10 @@ class DataStoreUserSettingsStore(
     private val dataStore = context.applicationContext.folioSettingsDataStore
 
     private fun keyForUser(userId: String) = stringPreferencesKey("primary_currency_$userId")
+    private fun countryKeyForUser(userId: String) = stringPreferencesKey("residence_country_$userId")
+    private fun syncedCalKey(userId: String, monthKey: String) =
+        stringPreferencesKey("gcal_events_${userId}_$monthKey")
+
     private val themeModeKey = stringPreferencesKey("app_theme_mode")
     private val selectedPaletteKey = stringPreferencesKey("app_selected_palette_id")
     private val customPalettesKey = stringPreferencesKey("app_custom_palettes_json")
@@ -51,6 +61,44 @@ class DataStoreUserSettingsStore(
         val key = keyForUser(userId)
         dataStore.edit { prefs ->
             prefs[key] = currency.code
+        }
+    }
+
+    override fun observeResidenceCountry(userId: String): Flow<String?> {
+        val key = countryKeyForUser(userId)
+        return dataStore.data.map { prefs ->
+            prefs[key]?.takeIf { it.length == 2 }
+        }
+    }
+
+    override suspend fun saveResidenceCountry(userId: String, countryCode: String) {
+        val clean = countryCode.trim().uppercase()
+        if (clean.length != 2) return
+        val key = countryKeyForUser(userId)
+        dataStore.edit { prefs ->
+            prefs[key] = clean
+        }
+    }
+
+    override fun observeSyncedCalendarEvents(userId: String, monthKey: String): Flow<List<CalendarHolidayEvent>> {
+        val key = syncedCalKey(userId, monthKey)
+        return dataStore.data.map { prefs ->
+            CalendarEventStorageCodec.decode(prefs[key])
+        }
+    }
+
+    override suspend fun saveSyncedCalendarEvents(
+        userId: String,
+        monthKey: String,
+        events: List<CalendarHolidayEvent>,
+    ) {
+        val key = syncedCalKey(userId, monthKey)
+        dataStore.edit { prefs ->
+            if (events.isEmpty()) {
+                prefs.remove(key)
+            } else {
+                prefs[key] = CalendarEventStorageCodec.encode(events)
+            }
         }
     }
 
@@ -113,15 +161,36 @@ class DataStoreUserSettingsStore(
 
 class InMemoryUserSettingsStore(
     initialCurrency: CurrencyOption? = null,
+    initialResidenceCountry: String? = null,
     initialThemeSettings: AppThemeSettings = AppThemeSettings(),
 ) : UserSettingsStore {
     private val currencyState = MutableStateFlow(initialCurrency)
+    private val countryState = MutableStateFlow(initialResidenceCountry)
+    private val syncedCalendarEvents = MutableStateFlow<Map<String, List<CalendarHolidayEvent>>>(emptyMap())
     private val themeState = MutableStateFlow(initialThemeSettings)
 
     override fun observePrimaryCurrency(userId: String): Flow<CurrencyOption?> = currencyState
 
     override suspend fun savePrimaryCurrency(userId: String, currency: CurrencyOption) {
         currencyState.value = currency
+    }
+
+    override fun observeResidenceCountry(userId: String): Flow<String?> = countryState
+
+    override suspend fun saveResidenceCountry(userId: String, countryCode: String) {
+        countryState.value = countryCode.trim().uppercase()
+    }
+
+    override fun observeSyncedCalendarEvents(userId: String, monthKey: String): Flow<List<CalendarHolidayEvent>> {
+        return syncedCalendarEvents.map { it[monthKey].orEmpty() }
+    }
+
+    override suspend fun saveSyncedCalendarEvents(
+        userId: String,
+        monthKey: String,
+        events: List<CalendarHolidayEvent>,
+    ) {
+        syncedCalendarEvents.value = syncedCalendarEvents.value + (monthKey to events)
     }
 
     override fun observeThemeSettings(): Flow<AppThemeSettings> = themeState

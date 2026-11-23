@@ -508,3 +508,124 @@ test("Owner and isolation rules for permanent and month-specific salaryPlans", a
   // Owner delete succeeds
   await assertSucceeds(alicePlansCol.doc("2026-11").delete());
 });
+
+test("Owner and isolation rules for workSchedules (working days, holidays, poya days, leaves, daily costs)", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const past = new Date(Date.now() - 5000);
+
+  const aliceSchedCol = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("workSchedules");
+
+  // Unauthenticated denied
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("workSchedules").get()
+  );
+
+  // Valid create
+  await assertSucceeds(
+    aliceSchedCol.doc("2026-11").set({
+      userId: ALICE_UID,
+      monthKey: "2026-11",
+      workDaysOfWeek: [1, 2, 3, 4, 5],
+      extraWorkDates: [],
+      offWorkDates: [20],
+      holidayDates: [10],
+      poyaDates: [24],
+      leaveDates: [18],
+      salaryDayOfMonth: 25,
+      dailyTransportCostCents: 50000,
+      dailyFixedCostCents: 30000,
+      fixedCostOnWorkDaysOnly: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // List succeeds for owner
+  await assertSucceeds(aliceSchedCol.get());
+
+  // Partial update succeeds
+  await assertSucceeds(
+    aliceSchedCol.doc("2026-11").update({
+      poyaDates: [24],
+      leaveDates: [18, 19],
+      salaryDayOfMonth: 28,
+      dailyTransportCostCents: 65000,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject out-of-range salaryDayOfMonth or negative cost
+  await assertFails(
+    aliceSchedCol.doc("2026-12").set({
+      userId: ALICE_UID,
+      monthKey: "2026-12",
+      workDaysOfWeek: [1, 2, 3, 4, 5],
+      extraWorkDates: [],
+      offWorkDates: [],
+      holidayDates: [],
+      poyaDates: [],
+      leaveDates: [],
+      salaryDayOfMonth: 35,
+      dailyTransportCostCents: 0,
+      dailyFixedCostCents: 0,
+      fixedCostOnWorkDaysOnly: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Reject cross-user access by Bob
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("workSchedules").get()
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("workSchedules")
+      .doc("2026-11")
+      .update({ salaryDayOfMonth: 1, updatedAt: new Date(Date.now() - 500) })
+  );
+
+  await assertSucceeds(aliceSchedCol.doc("2026-11").delete());
+});
+
+test("Owner and validation rules for residenceCountryCode on settings/preferences", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+  const prefRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("settings")
+    .doc("preferences");
+
+  await assertSucceeds(
+    prefRef.set({
+      userId: ALICE_UID,
+      currencyCode: "LKR",
+      residenceCountryCode: "LK",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    prefRef.update({
+      residenceCountryCode: "IN",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject invalid lowercase or 3-letter country code
+  await assertFails(
+    prefRef.update({
+      residenceCountryCode: "lka",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});

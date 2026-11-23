@@ -67,6 +67,13 @@ class ExpenseRepository(
                 snapshot.toObjects(SalaryPlan::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             }
 
+    fun observeWorkSchedules(userId: String): Flow<List<WorkSchedulePlan>> =
+        db.collection("users").document(userId).collection("workSchedules")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(WorkSchedulePlan::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+
     suspend fun addExpense(
         userId: String,
         amountCents: Long,
@@ -280,6 +287,47 @@ class ExpenseRepository(
         }
     }
 
+    suspend fun saveResidenceCountryPreference(
+        userId: String,
+        countryCode: String,
+        fallbackCurrency: CurrencyOption = CurrencyOption.USD,
+    ): Result<Unit> {
+        val cleanCode = countryCode.trim().uppercase()
+        val docPath = "users/$userId/settings/preferences"
+        return try {
+            val uid = requireUserId(userId)
+            require(cleanCode.matches(Regex("^[A-Z]{2}$"))) { "Invalid country code" }
+            val docRef = db.collection("users").document(uid)
+                .collection("settings").document("preferences")
+            val existingSnap = docRef.get().await()
+
+            if (existingSnap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "residenceCountryCode" to cleanCode,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "currencyCode" to fallbackCurrency.code,
+                        "residenceCountryCode" to cleanCode,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun upsertSalaryPlan(
         userId: String,
         monthKey: String,
@@ -348,6 +396,90 @@ class ExpenseRepository(
             ) { "Invalid salary plan scope" }
             db.collection("users").document(uid)
                 .collection("salaryPlans").document(planScope)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveWorkSchedule(userId: String, plan: WorkSchedulePlan): Result<Unit> {
+        val cleanMonthKey = plan.monthKey.trim()
+        val docPath = "users/$userId/workSchedules/$cleanMonthKey"
+        return try {
+            val uid = requireUserId(userId)
+            require(cleanMonthKey.matches(Regex("^[0-9]{4}-[0-9]{2}$"))) { "Invalid month format" }
+            require(plan.salaryDayOfMonth in 1..31) { "Salary date must be between day 1 and 31" }
+            require(plan.dailyTransportCostCents in 0L..10_000_000_000_000L) { "Transport cost out of bounds" }
+            require(plan.dailyFixedCostCents in 0L..10_000_000_000_000L) { "Fixed cost out of bounds" }
+
+            val workWeek = plan.workDaysOfWeek.filter { it in 1L..7L }.distinct().sorted()
+            val extraWork = plan.extraWorkDates.filter { it in 1L..31L }.distinct().sorted()
+            val offWork = plan.offWorkDates.filter { it in 1L..31L }.distinct().sorted()
+            val holidays = plan.holidayDates.filter { it in 1L..31L }.distinct().sorted()
+            val poya = plan.poyaDates.filter { it in 1L..31L }.distinct().sorted()
+            val leaves = plan.leaveDates.filter { it in 1L..31L }.distinct().sorted()
+
+            val docRef = db.collection("users").document(uid)
+                .collection("workSchedules").document(cleanMonthKey)
+            val existingSnap = docRef.get().await()
+
+            if (existingSnap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "workDaysOfWeek" to workWeek,
+                        "extraWorkDates" to extraWork,
+                        "offWorkDates" to offWork,
+                        "holidayDates" to holidays,
+                        "poyaDates" to poya,
+                        "leaveDates" to leaves,
+                        "salaryDayOfMonth" to plan.salaryDayOfMonth,
+                        "dailyTransportCostCents" to plan.dailyTransportCostCents,
+                        "dailyFixedCostCents" to plan.dailyFixedCostCents,
+                        "fixedCostOnWorkDaysOnly" to plan.fixedCostOnWorkDaysOnly,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "monthKey" to cleanMonthKey,
+                        "workDaysOfWeek" to workWeek,
+                        "extraWorkDates" to extraWork,
+                        "offWorkDates" to offWork,
+                        "holidayDates" to holidays,
+                        "poyaDates" to poya,
+                        "leaveDates" to leaves,
+                        "salaryDayOfMonth" to plan.salaryDayOfMonth,
+                        "dailyTransportCostCents" to plan.dailyTransportCostCents,
+                        "dailyFixedCostCents" to plan.dailyFixedCostCents,
+                        "fixedCostOnWorkDaysOnly" to plan.fixedCostOnWorkDaysOnly,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteWorkSchedule(userId: String, monthKey: String): Result<Unit> {
+        val docPath = "users/$userId/workSchedules/$monthKey"
+        return try {
+            val uid = requireUserId(userId)
+            require(monthKey.matches(Regex("^[0-9]{4}-[0-9]{2}$"))) { "Invalid month format" }
+            db.collection("users").document(uid)
+                .collection("workSchedules").document(monthKey)
                 .delete()
                 .await()
             Result.success(Unit)

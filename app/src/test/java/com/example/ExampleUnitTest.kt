@@ -4,13 +4,21 @@ import com.example.ai.GeminiExpenseAiService
 import com.example.auth.AuthValidator
 import com.example.auth.EmailAlreadyInUseException
 import com.example.auth.mapFirebaseAuthError
+import com.example.data.CalendarEventStorageCodec
+import com.example.data.CalendarHolidayEvent
 import com.example.data.CurrencyOption
 import com.example.data.CurrencyRegion
+import com.example.data.GoogleCalendarIcsParser
 import com.example.data.InMemoryUserSettingsStore
 import com.example.data.MoneyFormatter
+import com.example.data.ResidenceCountryCatalog
 import com.example.data.SalaryCashflowCalculator
 import com.example.data.SalaryPlan
+import com.example.data.WorkDayStatus
+import com.example.data.WorkScheduleCalculator
+import com.example.data.WorkSchedulePlan
 import com.example.ui.theme.AppThemeSettings
+import java.util.Calendar
 import com.example.ui.theme.BlogColorPalettes
 import com.example.ui.theme.ThemeColorUtils
 import com.example.ui.theme.ThemeMode
@@ -323,5 +331,142 @@ class ExampleUnitTest {
             "fallback",
             GeminiExpenseAiService.formatAiError(IllegalStateException(""), "fallback")
         )
+    }
+
+    @Test
+    fun workScheduleCalculator_computesWorkDaysHolidaysPoyaLeavesSalaryCountdownAndDailyCosts() {
+        // November 2026 has 30 days. Nov 1 2026 = Sun. Mon..Fri count = 21 workdays.
+        // Mark Holiday (Nov 10 Tue), Poya Day (Nov 24 Tue), Personal Leave (Nov 18 Wed),
+        // Extra Off (Nov 20 Fri) => 21 - 4 = 17 working days.
+        val plan = WorkSchedulePlan(
+            id = "2026-11",
+            userId = "user_1",
+            monthKey = "2026-11",
+            workDaysOfWeek = listOf(1L, 2L, 3L, 4L, 5L),
+            holidayDates = listOf(10L),
+            poyaDates = listOf(24L),
+            leaveDates = listOf(18L),
+            offWorkDates = listOf(20L),
+            salaryDayOfMonth = 25,
+            dailyTransportCostCents = 0L,
+            dailyFixedCostCents = 50_000L, // 500 fixed cost per working day
+            fixedCostOnWorkDaysOnly = true,
+        )
+        val nowNov23 = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 23, 9, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val summary = WorkScheduleCalculator.calculate(
+            plans = listOf(plan),
+            monthKey = "2026-11",
+            nowMillis = nowNov23,
+        )
+
+        assertEquals(30, summary.daysInMonth)
+        assertEquals(17, summary.totalWorkDaysInMonth)
+        assertEquals(1, summary.holidayDaysCount)
+        assertEquals(1, summary.poyaDaysCount)
+        assertEquals(1, summary.leaveDaysCount)
+        assertEquals(10, summary.noWorkDaysCount) // 9 weekend days + Nov 20 off
+        // Salary day = Nov 25 -> 2 calendar days left from Nov 23 (Nov 23 Mon is work, Nov 24 Tue is Poya)
+        assertEquals(2, summary.daysUntilNextSalary)
+        assertEquals(1, summary.workDaysUntilNextSalary)
+        // Remaining workdays from Nov 23..Nov 30: Nov 23(Work), 24(Poya), 25(Work), 26(Work), 27(Work), 28(Sat), 29(Sun), 30(Work) = 5
+        assertEquals(5, summary.remainingWorkDaysInMonth)
+        assertEquals(12, summary.completedWorkDaysInMonth)
+
+        // Single fixed cost applied only to working days: 17 * 50,000 = 850,000; remaining 5 * 50,000 = 250,000
+        assertEquals(0L, summary.monthlyTransportCostCents)
+        assertEquals(850_000L, summary.monthlyFixedCostCents)
+        assertEquals(850_000L, summary.monthlyCombinedCostCents)
+        assertEquals(250_000L, summary.remainingCombinedCostCents)
+
+        // Day status override test
+        val updated = plan.withDayOverride(dayOfMonth = 24, targetStatus = WorkDayStatus.WORK)
+        assertTrue(24L !in updated.poyaDates)
+        assertTrue(24L in updated.extraWorkDates)
+    }
+
+    @Test
+    fun googleCalendarIcsParser_detectsPoyaDaysPublicHolidaysAndObservances() {
+        val sampleIcs = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20261124
+            DTEND;VALUE=DATE:20261125
+            SUMMARY:Il Full Moon Poya 
+             Day
+            DESCRIPTION:Public holiday and Full Moon Poya Day in Sri Lanka
+            END:VEVENT
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20261108
+            DTEND;VALUE=DATE:20261109
+            SUMMARY:Deepavali Festival Day
+            DESCRIPTION:Public and Bank Holiday
+            END:VEVENT
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20261119
+            DTEND;VALUE=DATE:20261120
+            SUMMARY:Special Observance Day
+            DESCRIPTION:Observance
+            END:VEVENT
+            BEGIN:VEVENT
+            DTSTART;VALUE=DATE:20261225
+            DTEND;VALUE=DATE:20261226
+            SUMMARY:Christmas Day
+            DESCRIPTION:Public holiday
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
+
+        val officialOnly = GoogleCalendarIcsParser.parseEventsForMonth(
+            icsContent = sampleIcs,
+            monthKey = "2026-11",
+            includeObservances = false,
+        )
+        assertEquals(2, officialOnly.size)
+        assertEquals(8, officialOnly[0].dayOfMonth)
+        assertEquals("Deepavali Festival Day", officialOnly[0].title)
+        assertFalse(officialOnly[0].isPoyaDay)
+
+        assertEquals(24, officialOnly[1].dayOfMonth)
+        assertEquals("Il Full Moon Poya Day", officialOnly[1].title)
+        assertTrue(officialOnly[1].isPoyaDay)
+
+        val withObservances = GoogleCalendarIcsParser.parseEventsForMonth(
+            icsContent = sampleIcs,
+            monthKey = "2026-11",
+            includeObservances = true,
+        )
+        assertEquals(3, withObservances.size)
+        assertTrue(withObservances.any { it.dayOfMonth == 19 && it.isObservance })
+    }
+
+    @Test
+    fun residenceCountryCatalog_andEventCodec_resolveSlugsDefaultsAndRoundTrip() {
+        val lk = ResidenceCountryCatalog.fromCode("lk")
+        assertNotNull(lk)
+        assertTrue(lk!!.candidateCalendarIds().first().startsWith("en.lk#"))
+
+        val sa = ResidenceCountryCatalog.fromCode("SA")
+        assertNotNull(sa)
+        assertTrue(sa!!.candidateCalendarIds().first().startsWith("en.saudiarabian#"))
+
+        val za = ResidenceCountryCatalog.fromCode("ZA")
+        assertNotNull(za)
+        assertTrue(za!!.candidateCalendarIds().first().startsWith("en.sa#"))
+
+        assertEquals("LK", ResidenceCountryCatalog.defaultForUser(CurrencyOption.LKR).code)
+        assertEquals("IN", ResidenceCountryCatalog.defaultForUser(CurrencyOption.INR).code)
+
+        val events = listOf(
+            CalendarHolidayEvent(8, "Deepavali Festival Day", isPoyaDay = false, isObservance = false),
+            CalendarHolidayEvent(24, "Il Full Moon Poya Day", isPoyaDay = true, isObservance = false),
+        )
+        val encoded = CalendarEventStorageCodec.encode(events)
+        val decoded = CalendarEventStorageCodec.decode(encoded)
+        assertEquals(events, decoded)
     }
 }

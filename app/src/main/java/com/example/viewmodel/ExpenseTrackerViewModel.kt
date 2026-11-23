@@ -9,21 +9,30 @@ import com.example.data.AlertSeverity
 import com.example.data.BudgetAlert
 import com.example.data.BudgetProgress
 import com.example.data.BudgetThresholdEvent
+import com.example.data.CalendarHolidayEvent
 import com.example.data.CategoryBudget
 import com.example.data.CurrencyOption
 import com.example.data.DateUtils
 import com.example.data.Expense
 import com.example.data.ExpenseCategory
 import com.example.data.ExpenseRepository
+import com.example.data.GoogleCalendarSyncService
 import com.example.data.InMemoryUserSettingsStore
 import com.example.data.MoneyFormatter
+import com.example.data.ResidenceCountryCatalog
+import com.example.data.ResidenceCountryOption
 import com.example.data.SalaryCashflowCalculator
 import com.example.data.SalaryCashflowSummary
 import com.example.data.SalaryPlan
 import com.example.data.UserPreferences
 import com.example.data.UserSettingsStore
+import com.example.data.WorkDayStatus
+import com.example.data.WorkScheduleCalculator
+import com.example.data.WorkSchedulePlan
+import com.example.data.WorkScheduleSummary
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,6 +43,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -53,6 +63,7 @@ sealed interface CategorizationUiState {
 
 data class SettingsUiState(
     val primaryCurrency: CurrencyOption = CurrencyOption.USD,
+    val residenceCountry: ResidenceCountryOption = ResidenceCountryCatalog.defaultForUser(CurrencyOption.USD),
     val asianCurrencies: List<CurrencyOption> = CurrencyOption.asianEntries,
     val globalCurrencies: List<CurrencyOption> = CurrencyOption.globalEntries,
     val isSavingCurrency: Boolean = false,
@@ -61,6 +72,7 @@ data class SettingsUiState(
 data class FolioDashboardData(
     val selectedMonthKey: String,
     val currency: CurrencyOption,
+    val residenceCountry: ResidenceCountryOption = ResidenceCountryCatalog.defaultForUser(currency),
     val allExpenses: List<Expense>,
     val monthExpenses: List<Expense>,
     val todayTotalCents: Long,
@@ -71,13 +83,17 @@ data class FolioDashboardData(
     val totalMonthlyBudgetCents: Long,
     val salaryPlans: List<SalaryPlan> = emptyList(),
     val salaryCashflow: SalaryCashflowSummary? = null,
+    val workSchedule: WorkScheduleSummary = WorkScheduleCalculator.calculate(emptyList(), selectedMonthKey),
+    val syncedCalendarEvents: Map<Int, CalendarHolidayEvent> = emptyMap(),
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ExpenseTrackerViewModel(
     private val repository: ExpenseRepository,
     private val aiService: GeminiExpenseAiService,
     private val currentUserId: String,
     private val settingsStore: UserSettingsStore = InMemoryUserSettingsStore(),
+    private val calendarSyncService: GoogleCalendarSyncService = GoogleCalendarSyncService(),
 ) : ViewModel() {
 
     private val _selectedMonthKey = MutableStateFlow(DateUtils.currentMonthKey())
@@ -100,6 +116,12 @@ class ExpenseTrackerViewModel(
     private val _currencySavedEvent = MutableStateFlow<CurrencyOption?>(null)
     val currencySavedEvent: StateFlow<CurrencyOption?> = _currencySavedEvent.asStateFlow()
 
+    private val _pendingCountryCode = MutableStateFlow<String?>(null)
+    private val _isSyncingCalendar = MutableStateFlow(false)
+    val isSyncingCalendar: StateFlow<Boolean> = _isSyncingCalendar.asStateFlow()
+    private val _calendarSyncMessage = MutableStateFlow<String?>(null)
+    val calendarSyncMessage: StateFlow<String?> = _calendarSyncMessage.asStateFlow()
+
     private var categorizeJob: Job? = null
 
     private fun unwrapFirestoreError(error: Throwable): Throwable {
@@ -112,6 +134,14 @@ class ExpenseTrackerViewModel(
 
     private val localCurrencyFlow: StateFlow<CurrencyOption?> =
         settingsStore.observePrimaryCurrency(currentUserId)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = null,
+            )
+
+    private val localCountryFlow: StateFlow<String?> =
+        settingsStore.observeResidenceCountry(currentUserId)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
@@ -133,13 +163,29 @@ class ExpenseTrackerViewModel(
 
     val settingsState: StateFlow<SettingsUiState> = combine(
         localCurrencyFlow,
+        localCountryFlow,
         cloudPreferencesFlow,
         _pendingCurrency,
+        _pendingCountryCode,
         _isSavingCurrency,
-    ) { localCurrency, cloudPrefs, pendingCurrency, isSaving ->
-        val resolved = pendingCurrency ?: localCurrency ?: cloudPrefs?.currencyEnum ?: CurrencyOption.USD
+    ) { values ->
+        val localCurrency = values[0] as CurrencyOption?
+        val localCountry = values[1] as String?
+        val cloudPrefs = values[2] as UserPreferences?
+        val pendingCurrency = values[3] as CurrencyOption?
+        val pendingCountry = values[4] as String?
+        val isSaving = values[5] as Boolean
+
+        val resolvedCurrency = pendingCurrency ?: localCurrency ?: cloudPrefs?.currencyEnum ?: CurrencyOption.USD
+        val resolvedCountryCode = pendingCountry
+            ?: localCountry
+            ?: cloudPrefs?.residenceCountryCode?.takeIf { it.length == 2 }
+        val resolvedCountry = ResidenceCountryCatalog.fromCode(resolvedCountryCode)
+            ?: ResidenceCountryCatalog.defaultForUser(resolvedCurrency)
+
         SettingsUiState(
-            primaryCurrency = resolved,
+            primaryCurrency = resolvedCurrency,
+            residenceCountry = resolvedCountry,
             asianCurrencies = CurrencyOption.asianEntries,
             globalCurrencies = CurrencyOption.globalEntries,
             isSavingCurrency = isSaving,
@@ -167,16 +213,62 @@ class ExpenseTrackerViewModel(
                     lastCloudCurrency = cloudCurrency
                 }
         }
+        viewModelScope.launch {
+            var lastCloudCountry: String? = null
+            cloudPreferencesFlow
+                .filterNotNull()
+                .map { it.residenceCountryCode.trim().uppercase() }
+                .distinctUntilChanged()
+                .collect { cloudCountry ->
+                    if (cloudCountry.length != 2) return@collect
+                    val localCountry = settingsStore.observeResidenceCountry(currentUserId).first()
+                    val shouldAdoptCloud = localCountry == null ||
+                        (lastCloudCountry != null && lastCloudCountry != cloudCountry)
+                    if (_pendingCountryCode.value == null && shouldAdoptCloud) {
+                        settingsStore.saveResidenceCountry(currentUserId, cloudCountry)
+                    }
+                    lastCloudCountry = cloudCountry
+                }
+        }
     }
 
+    private data class LedgerSyncBundle(
+        val expenses: List<Expense>,
+        val budgets: List<CategoryBudget>,
+        val salaryPlans: List<SalaryPlan>,
+        val workSchedules: List<WorkSchedulePlan>,
+    )
+
+    private val syncedCalendarEventsFlow: StateFlow<List<CalendarHolidayEvent>> =
+        _selectedMonthKey
+            .flatMapLatest { monthKey ->
+                settingsStore.observeSyncedCalendarEvents(currentUserId, monthKey)
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList(),
+            )
+
     val dashboardState: StateFlow<DataUiState<FolioDashboardData>> = combine(
-        repository.observeExpenses(currentUserId),
-        repository.observeBudgets(currentUserId),
-        repository.observeSalaryPlans(currentUserId),
+        combine(
+            repository.observeExpenses(currentUserId),
+            repository.observeBudgets(currentUserId),
+            repository.observeSalaryPlans(currentUserId),
+            repository.observeWorkSchedules(currentUserId),
+        ) { expenses, budgets, salaryPlans, workSchedules ->
+            LedgerSyncBundle(expenses, budgets, salaryPlans, workSchedules)
+        },
         settingsState,
         _selectedMonthKey,
-    ) { expenses, budgets, salaryPlans, settings, monthKey ->
+        syncedCalendarEventsFlow,
+    ) { bundle, settings, monthKey, syncedEvents ->
+        val expenses = bundle.expenses
+        val budgets = bundle.budgets
+        val salaryPlans = bundle.salaryPlans
+        val workSchedules = bundle.workSchedules
         val currency = settings.primaryCurrency
+        val residenceCountry = settings.residenceCountry
         val nowMillis = System.currentTimeMillis()
         val monthExpenses = expenses.filter { it.monthKey == monthKey }
         val todayTotalCents = expenses
@@ -232,10 +324,16 @@ class ExpenseTrackerViewModel(
             monthKey = monthKey,
             spentCents = monthTotalCents,
         )
+        val workSchedule = WorkScheduleCalculator.calculate(
+            plans = workSchedules,
+            monthKey = monthKey,
+            nowMillis = nowMillis,
+        )
 
         FolioDashboardData(
             selectedMonthKey = monthKey,
             currency = currency,
+            residenceCountry = residenceCountry,
             allExpenses = expenses,
             monthExpenses = monthExpenses,
             todayTotalCents = todayTotalCents,
@@ -246,6 +344,8 @@ class ExpenseTrackerViewModel(
             totalMonthlyBudgetCents = totalBudgetCents,
             salaryPlans = salaryPlans,
             salaryCashflow = salaryCashflow,
+            workSchedule = workSchedule,
+            syncedCalendarEvents = syncedEvents.associateBy { it.dayOfMonth },
         )
     }
         .map<FolioDashboardData, DataUiState<FolioDashboardData>> { DataUiState.Success(it) }
@@ -278,6 +378,10 @@ class ExpenseTrackerViewModel(
 
     fun dismissCurrencySavedEvent() {
         _currencySavedEvent.value = null
+    }
+
+    fun dismissCalendarSyncMessage() {
+        _calendarSyncMessage.value = null
     }
 
     fun resetCategorizationState() {
@@ -466,6 +570,153 @@ class ExpenseTrackerViewModel(
                     _mutationError.value = error.localizedMessage ?: "Failed to remove salary plan."
                 }
             )
+        }
+    }
+
+    fun saveWorkSchedule(plan: WorkSchedulePlan, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.saveWorkSchedule(currentUserId, plan).fold(
+                onSuccess = { onSaved() },
+                onFailure = { error ->
+                    _mutationError.value = error.localizedMessage ?: "Failed to save work schedule."
+                }
+            )
+        }
+    }
+
+    fun updateWorkDayStatus(dayOfMonth: Int, targetStatus: WorkDayStatus?) {
+        val currentData = (dashboardState.value as? DataUiState.Success)?.data ?: return
+        val updatedPlan = currentData.workSchedule.plan
+            .copy(userId = currentUserId, monthKey = currentData.selectedMonthKey)
+            .withDayOverride(dayOfMonth = dayOfMonth, targetStatus = targetStatus)
+        saveWorkSchedule(updatedPlan)
+    }
+
+    fun updateSalaryDate(dayOfMonth: Int) {
+        val currentData = (dashboardState.value as? DataUiState.Success)?.data ?: return
+        val updatedPlan = currentData.workSchedule.plan.copy(
+            userId = currentUserId,
+            monthKey = currentData.selectedMonthKey,
+            salaryDayOfMonth = dayOfMonth.coerceIn(1, 31),
+        )
+        saveWorkSchedule(updatedPlan)
+    }
+
+    fun deleteWorkSchedule(monthKey: String, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.deleteWorkSchedule(currentUserId, monthKey).fold(
+                onSuccess = { onDeleted() },
+                onFailure = { error ->
+                    _mutationError.value = error.localizedMessage ?: "Failed to reset work schedule."
+                }
+            )
+        }
+    }
+
+    fun updateResidenceCountry(
+        country: ResidenceCountryOption,
+        autoSyncCurrentMonth: Boolean = true,
+    ) {
+        viewModelScope.launch {
+            _pendingCountryCode.value = country.code
+            settingsStore.saveResidenceCountry(currentUserId, country.code)
+            val fallbackCurrency = settingsState.value.primaryCurrency
+            val result = repository.saveResidenceCountryPreference(
+                userId = currentUserId,
+                countryCode = country.code,
+                fallbackCurrency = fallbackCurrency,
+            )
+            _pendingCountryCode.value = null
+            result.onFailure { error ->
+                _mutationError.value = error.localizedMessage ?: "Saved country locally; cloud sync pending."
+            }
+            if (autoSyncCurrentMonth) {
+                syncGoogleCalendarHolidays(
+                    monthKey = _selectedMonthKey.value,
+                    countryOverride = country,
+                )
+            } else {
+                _calendarSyncMessage.value = "Country of residence set to ${country.name} (${country.code})."
+            }
+        }
+    }
+
+    fun syncGoogleCalendarHolidays(
+        monthKey: String = _selectedMonthKey.value,
+        includeObservances: Boolean = false,
+        countryOverride: ResidenceCountryOption? = null,
+    ) {
+        if (_isSyncingCalendar.value) return
+        viewModelScope.launch {
+            _isSyncingCalendar.value = true
+            val country = countryOverride ?: settingsState.value.residenceCountry
+            val syncResult = calendarSyncService.fetchHolidaysForMonth(
+                country = country,
+                monthKey = monthKey,
+                includeObservances = includeObservances,
+            )
+            syncResult.fold(
+                onSuccess = { fetched ->
+                    val previousSynced = settingsStore
+                        .observeSyncedCalendarEvents(currentUserId, monthKey)
+                        .first()
+                    val previousHolidayDays = previousSynced.filterNot { it.isPoyaDay }.map { it.dayOfMonth.toLong() }.toSet()
+                    val previousPoyaDays = previousSynced.filter { it.isPoyaDay }.map { it.dayOfMonth.toLong() }.toSet()
+
+                    settingsStore.saveSyncedCalendarEvents(currentUserId, monthKey, fetched.events)
+
+                    val currentData = (dashboardState.value as? DataUiState.Success)?.data
+                    val basePlan = currentData?.workSchedule?.plan
+                        ?: WorkSchedulePlan.defaultForMonth(monthKey, currentUserId)
+
+                    val leaveSet = basePlan.leaveDateSet.map { it.toLong() }.toSet()
+                    val newPoyaDays = fetched.events.filter { it.isPoyaDay }.map { it.dayOfMonth.toLong() }.toSet()
+                    val newHolidayDays = fetched.events.filterNot { it.isPoyaDay }.map { it.dayOfMonth.toLong() }.toSet()
+
+                    // Preserve manual holidays/poya not belonging to the prior sync, replace prior country's auto-synced ones
+                    val manualHolidays = basePlan.holidayDates.filterNot { it in previousHolidayDays || it in previousPoyaDays }
+                    val manualPoya = basePlan.poyaDates.filterNot { it in previousPoyaDays || it in previousHolidayDays }
+
+                    val mergedPoya = (manualPoya + newPoyaDays)
+                        .filterNot { it in leaveSet }
+                        .distinct()
+                        .sorted()
+                    val mergedHolidays = (manualHolidays + newHolidayDays)
+                        .filterNot { it in mergedPoya || it in leaveSet }
+                        .distinct()
+                        .sorted()
+                    val cleanedExtraWork = basePlan.extraWorkDates.filterNot { it in mergedPoya || it in mergedHolidays }
+
+                    val updatedPlan = basePlan.copy(
+                        userId = currentUserId,
+                        monthKey = monthKey,
+                        extraWorkDates = cleanedExtraWork,
+                        holidayDates = mergedHolidays,
+                        poyaDates = mergedPoya,
+                    )
+
+                    repository.saveWorkSchedule(currentUserId, updatedPlan).fold(
+                        onSuccess = {
+                            val monthLabel = DateUtils.formatMonthLabel(monthKey)
+                            val poyaCount = fetched.events.count { it.isPoyaDay }
+                            val holidayCount = fetched.events.count { !it.isPoyaDay }
+                            _calendarSyncMessage.value = if (fetched.events.isEmpty()) {
+                                "Google Calendar checked for ${country.name} ($monthLabel): no public holidays or Poya days found."
+                            } else {
+                                "Synced ${country.name} Google Calendar ($monthLabel): $holidayCount holiday(s) & $poyaCount Poya day(s)."
+                            }
+                        },
+                        onFailure = { err ->
+                            _mutationError.value = err.localizedMessage ?: "Fetched calendar events, but failed to save schedule."
+                        }
+                    )
+                },
+                onFailure = { error ->
+                    _mutationError.value = error.localizedMessage
+                        ?: "Could not sync Google Calendar for ${country.name}."
+                }
+            )
+            _isSyncingCalendar.value = false
         }
     }
 

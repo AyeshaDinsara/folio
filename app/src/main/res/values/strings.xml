@@ -9,7 +9,7 @@
     <string name="auth_name_label">Full name (optional)</string>
     <string name="auth_forgot_password">Forgot password?</string>
     <string name="auth_hero_description">Editorial ledger notebook with budget progress arcs</string>
-    <string name="auth_tagline">Daily expenses, effortlessly categorized.</string>
+    <string name="auth_tagline">Track spending, salary &amp; workdays</string>
     <string name="auth_subtitle">Track every purchase, guard your monthly category budgets, and get thoughtful financial clarity.</string>
     <string name="feature_auto_cat_title">Automatic Categorization</string>
     <string name="feature_auto_cat_desc">Gemini classifies merchants and notes into spending categories as you type.</string>
@@ -19,6 +19,7 @@
     <string name="feature_insights_desc">Set a monthly salary, lock in a savings goal, and track what is left to spend.</string>
     <string name="nav_ledger">Ledger</string>
     <string name="nav_budgets">Budgets</string>
+    <string name="nav_work">Work</string>
     <string name="nav_profile">Profile</string>
     <string name="add_expense">Add Expense</string>
     <string name="edit_expense">Edit Expense</string>

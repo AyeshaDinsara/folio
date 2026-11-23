@@ -23,11 +23,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -94,6 +97,8 @@ import com.example.data.Expense
 import com.example.data.ExpenseCategory
 import com.example.data.ExpenseRepository
 import com.example.data.MoneyFormatter
+import com.example.data.ResidenceCountryCatalog
+import com.example.data.ResidenceCountryOption
 import com.example.ui.screens.BudgetEditSheet
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.ExpenseEntrySheet
@@ -101,6 +106,8 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SalaryPlanSheet
 import com.example.ui.screens.ThemeCustomizerSheet
 import com.example.ui.screens.TodayLedgerScreen
+import com.example.ui.screens.WorkScheduleEditSheet
+import com.example.ui.screens.WorkScheduleScreen
 import com.example.ui.theme.AppThemeSettings
 import com.example.viewmodel.DataUiState
 import com.example.viewmodel.ExpenseTrackerViewModel
@@ -121,6 +128,7 @@ enum class FolioTab(
 ) {
     LEDGER(R.string.nav_ledger, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
     BUDGETS(R.string.nav_budgets, Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
+    WORK(R.string.nav_work, Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth),
     PROFILE(R.string.nav_profile, Icons.Rounded.Person, Icons.Outlined.Person),
 }
 
@@ -231,9 +239,12 @@ private fun FolioAuthenticatedShell(
     val mutationError by viewModel.mutationError.collectAsStateWithLifecycle()
     val thresholdEvent by viewModel.thresholdEvent.collectAsStateWithLifecycle()
     val currencySavedEvent by viewModel.currencySavedEvent.collectAsStateWithLifecycle()
+    val isSyncingCalendar by viewModel.isSyncingCalendar.collectAsStateWithLifecycle()
+    val calendarSyncMessage by viewModel.calendarSyncMessage.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(FolioTab.LEDGER) }
     var showCurrencyPickerDialog by remember { mutableStateOf(false) }
+    var showCountryPickerDialog by remember { mutableStateOf(false) }
 
     // Expense sheet state
     var showExpenseSheet by remember { mutableStateOf(false) }
@@ -246,6 +257,9 @@ private fun FolioAuthenticatedShell(
 
     // Salary & savings plan sheet state
     var showSalaryPlanSheet by remember { mutableStateOf(false) }
+
+    // Work schedule & daily costs sheet state
+    var showWorkScheduleSheet by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -283,6 +297,15 @@ private fun FolioAuthenticatedShell(
             duration = SnackbarDuration.Short
         )
         viewModel.dismissCurrencySavedEvent()
+    }
+
+    LaunchedEffect(calendarSyncMessage) {
+        val msg = calendarSyncMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = msg,
+            duration = SnackbarDuration.Short
+        )
+        viewModel.dismissCalendarSyncMessage()
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -410,6 +433,20 @@ private fun FolioAuthenticatedShell(
                             }
                         }
 
+                        FolioTab.WORK -> {
+                            FloatingActionButton(
+                                onClick = { showWorkScheduleSheet = true },
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.testTag("primary_fab")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EditCalendar,
+                                    contentDescription = "Edit work schedule"
+                                )
+                            }
+                        }
+
                         FolioTab.PROFILE -> Unit
                     }
                 }
@@ -521,6 +558,22 @@ private fun FolioAuthenticatedShell(
                                     modifier = contentModifier,
                                 )
 
+                                FolioTab.WORK -> WorkScheduleScreen(
+                                    data = data,
+                                    onShiftMonth = viewModel::shiftMonth,
+                                    onOpenScheduleEditor = { showWorkScheduleSheet = true },
+                                    onUpdateDayStatus = viewModel::updateWorkDayStatus,
+                                    onUpdateSalaryDate = viewModel::updateSalaryDate,
+                                    isSyncingCalendar = isSyncingCalendar,
+                                    onSyncGoogleCalendar = { includeObservances ->
+                                        viewModel.syncGoogleCalendarHolidays(
+                                            includeObservances = includeObservances
+                                        )
+                                    },
+                                    onOpenCountryPicker = { showCountryPickerDialog = true },
+                                    modifier = contentModifier,
+                                )
+
                                 FolioTab.PROFILE -> ProfileScreen(
                                     userDisplayName = userDisplayName,
                                     userEmail = userEmail,
@@ -529,6 +582,7 @@ private fun FolioAuthenticatedShell(
                                     themeSettings = themeSettings,
                                     onSelectCurrency = viewModel::updateCurrency,
                                     onOpenCurrencyPicker = { showCurrencyPickerDialog = true },
+                                    onOpenCountryPicker = { showCountryPickerDialog = true },
                                     onOpenThemeCustomizer = onOpenThemeCustomizer,
                                     onEditSalaryPlan = { showSalaryPlanSheet = true },
                                     onOpenBudgets = { currentTab = FolioTab.BUDGETS },
@@ -649,6 +703,29 @@ private fun FolioAuthenticatedShell(
                 )
             },
             onDismiss = { showSalaryPlanSheet = false },
+        )
+    }
+
+    if (showWorkScheduleSheet && currentData != null) {
+        WorkScheduleEditSheet(
+            monthKey = currentData.selectedMonthKey,
+            existingPlan = currentData.workSchedule.plan,
+            currency = currentData.currency,
+            onSave = { updatedPlan ->
+                viewModel.saveWorkSchedule(
+                    plan = updatedPlan,
+                    onSaved = {
+                        showWorkScheduleSheet = false
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                message = "Work & daily cost schedule saved for ${com.example.data.DateUtils.formatMonthLabel(currentData.selectedMonthKey)}.",
+                                duration = SnackbarDuration.Short,
+                            )
+                        }
+                    }
+                )
+            },
+            onDismiss = { showWorkScheduleSheet = false },
         )
     }
 
@@ -791,6 +868,138 @@ private fun FolioAuthenticatedShell(
             }
         )
     }
+
+    if (showCountryPickerDialog) {
+        ResidenceCountryPickerDialog(
+            activeCountry = settingsState.residenceCountry,
+            onSelectCountry = { country ->
+                viewModel.updateResidenceCountry(country)
+                showCountryPickerDialog = false
+            },
+            onDismiss = { showCountryPickerDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun ResidenceCountryPickerDialog(
+    activeCountry: ResidenceCountryOption,
+    onSelectCountry: (ResidenceCountryOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredCountries = remember(searchQuery) {
+        ResidenceCountryCatalog.allCountries.filter { it.matchesQuery(searchQuery) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Country of Residence") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Select your country so Folio syncs matching Google Calendar holidays & Poya days.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search country or ISO code (e.g. LK, India)") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("country_search_input"),
+                    shape = MaterialTheme.shapes.small
+                )
+                if (filteredCountries.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No matching country found.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(filteredCountries, key = { it.code }) { country ->
+                            val selected = country.code == activeCountry.code
+                            Surface(
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { onSelectCountry(country) }
+                                    .testTag("country_${country.code.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = country.flagEmoji.ifBlank { country.code },
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = country.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = country.code,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
 }
 
 @Composable

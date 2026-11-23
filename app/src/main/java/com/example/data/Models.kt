@@ -328,6 +328,7 @@ data class CategoryBudget(
 data class UserPreferences(
     val userId: String = "",
     val currencyCode: String = CurrencyOption.USD.code,
+    val residenceCountryCode: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
