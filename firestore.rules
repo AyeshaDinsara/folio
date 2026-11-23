@@ -428,5 +428,70 @@ service cloud.firestore {
                        ]);
       allow delete: if isOwner(userId) && isValidWorkScheduleId(monthKey);
     }
+
+    function isValidSavingsGoal(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 80 &&
+             data.targetAmountCents is int &&
+             data.targetAmountCents > 0 &&
+             data.targetAmountCents <= 10000000000000 &&
+             data.savedAmountCents is int &&
+             data.savedAmountCents >= 0 &&
+             data.savedAmountCents <= 10000000000000 &&
+             data.categoryIconName is string &&
+             data.categoryIconName.size() >= 1 &&
+             data.categoryIconName.size() <= 50 &&
+             data.isCompleted is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/savingsGoals/{goalId} {
+      allow get: if isOwner(userId) && isValidId(goalId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(goalId) &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'title',
+                         'targetAmountCents',
+                         'savedAmountCents',
+                         'categoryIconName',
+                         'isCompleted',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'title',
+                         'targetAmountCents',
+                         'savedAmountCents',
+                         'categoryIconName',
+                         'isCompleted',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       isValidSavingsGoal(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(goalId) &&
+                       isValidSavingsGoal(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'userId',
+                         'title',
+                         'targetAmountCents',
+                         'savedAmountCents',
+                         'categoryIconName',
+                         'isCompleted',
+                         'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(goalId);
+    }
   }
 }

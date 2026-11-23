@@ -570,7 +570,12 @@ fun AuthScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 22.dp, vertical = 16.dp),
+                .padding(
+                    start = 22.dp,
+                    end = 22.dp,
+                    top = if (onOpenThemeCustomizer != null) 60.dp else 16.dp,
+                    bottom = 16.dp
+                ),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -606,17 +611,17 @@ fun AuthScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .shadow(
-                            elevation = 18.dp,
+                            elevation = if (isDark) 18.dp else 24.dp,
                             shape = cardShape,
-                            ambientColor = primaryColor.copy(alpha = if (isDark) 0.30f else 0.18f),
-                            spotColor = primaryColor.copy(alpha = if (isDark) 0.36f else 0.22f)
+                            ambientColor = primaryColor.copy(alpha = if (isDark) 0.32f else 0.26f),
+                            spotColor = primaryColor.copy(alpha = if (isDark) 0.40f else 0.32f)
                         )
                         .clip(cardShape)
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    surfaceColor.copy(alpha = if (isDark) 0.78f else 0.88f),
-                                    surfaceColor.copy(alpha = if (isDark) 0.64f else 0.76f)
+                                    surfaceColor.copy(alpha = if (isDark) 0.82f else 0.96f),
+                                    surfaceColor.copy(alpha = if (isDark) 0.70f else 0.90f)
                                 )
                             )
                         )
@@ -624,9 +629,9 @@ fun AuthScreen(
                             width = 1.dp,
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = if (isDark) 0.24f else 0.80f),
-                                    primaryColor.copy(alpha = 0.18f),
-                                    colorScheme.outlineVariant.copy(alpha = 0.28f)
+                                    Color.White.copy(alpha = if (isDark) 0.28f else 0.95f),
+                                    primaryColor.copy(alpha = if (isDark) 0.20f else 0.30f),
+                                    colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.50f)
                                 )
                             ),
                             shape = cardShape

@@ -57,6 +57,7 @@ import com.example.data.DateUtils
 import com.example.data.Expense
 import com.example.data.ExpenseCategory
 import com.example.data.MoneyFormatter
+import com.example.data.SavingsGoal
 import com.example.ui.theme.LocalFolioColors
 import com.example.ui.theme.MoneyCompactStyle
 import com.example.ui.theme.MoneyHeroStyle
@@ -72,6 +73,9 @@ fun TodayLedgerScreen(
     onEditExpense: (Expense) -> Unit,
     onOpenBudgets: () -> Unit,
     onEditSalaryPlan: () -> Unit = {},
+    onAddSavingsGoal: (() -> Unit)? = null,
+    onEditSavingsGoal: ((SavingsGoal) -> Unit)? = null,
+    onUpdateGoalProgress: ((String, Long) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val folioColors = LocalFolioColors.current
@@ -205,6 +209,7 @@ fun TodayLedgerScreen(
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .clip(MaterialTheme.shapes.small)
                                     .clickable(onClick = onOpenBudgets)
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -238,6 +243,17 @@ fun TodayLedgerScreen(
                 monthLabel = DateUtils.formatMonthLabel(data.selectedMonthKey),
                 currency = data.currency,
                 onEditPlan = onEditSalaryPlan,
+            )
+        }
+
+        // Custom Savings Goals Section (Car, Dress, Medicine, etc.)
+        item(key = "savings_goals_section") {
+            SavingsGoalsSection(
+                goals = data.savingsGoals,
+                currency = data.currency,
+                onAddGoal = { onAddSavingsGoal?.invoke() },
+                onEditGoal = { goal -> onEditSavingsGoal?.invoke(goal) },
+                onUpdateProgress = { goalId, newSaved -> onUpdateGoalProgress?.invoke(goalId, newSaved) },
             )
         }
 

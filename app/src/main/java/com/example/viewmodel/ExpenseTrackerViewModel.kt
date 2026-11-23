@@ -24,6 +24,7 @@ import com.example.data.ResidenceCountryOption
 import com.example.data.SalaryCashflowCalculator
 import com.example.data.SalaryCashflowSummary
 import com.example.data.SalaryPlan
+import com.example.data.SavingsGoal
 import com.example.data.UserPreferences
 import com.example.data.UserSettingsStore
 import com.example.data.WorkDayStatus
@@ -85,6 +86,7 @@ data class FolioDashboardData(
     val salaryCashflow: SalaryCashflowSummary? = null,
     val workSchedule: WorkScheduleSummary = WorkScheduleCalculator.calculate(emptyList(), selectedMonthKey),
     val syncedCalendarEvents: Map<Int, CalendarHolidayEvent> = emptyMap(),
+    val savingsGoals: List<SavingsGoal> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -256,17 +258,20 @@ class ExpenseTrackerViewModel(
             repository.observeBudgets(currentUserId),
             repository.observeSalaryPlans(currentUserId),
             repository.observeWorkSchedules(currentUserId),
-        ) { expenses, budgets, salaryPlans, workSchedules ->
-            LedgerSyncBundle(expenses, budgets, salaryPlans, workSchedules)
+            repository.observeSavingsGoals(currentUserId),
+        ) { expenses, budgets, salaryPlans, workSchedules, savingsGoals ->
+            Triple(LedgerSyncBundle(expenses, budgets, salaryPlans, workSchedules), workSchedules, savingsGoals)
         },
         settingsState,
         _selectedMonthKey,
         syncedCalendarEventsFlow,
-    ) { bundle, settings, monthKey, syncedEvents ->
+    ) { triple, settings, monthKey, syncedEvents ->
+        val bundle = triple.first
+        val workSchedules = triple.second
+        val savingsGoals = triple.third
         val expenses = bundle.expenses
         val budgets = bundle.budgets
         val salaryPlans = bundle.salaryPlans
-        val workSchedules = bundle.workSchedules
         val currency = settings.primaryCurrency
         val residenceCountry = settings.residenceCountry
         val nowMillis = System.currentTimeMillis()
@@ -346,6 +351,7 @@ class ExpenseTrackerViewModel(
             salaryCashflow = salaryCashflow,
             workSchedule = workSchedule,
             syncedCalendarEvents = syncedEvents.associateBy { it.dayOfMonth },
+            savingsGoals = savingsGoals,
         )
     }
         .map<FolioDashboardData, DataUiState<FolioDashboardData>> { DataUiState.Success(it) }
@@ -717,6 +723,47 @@ class ExpenseTrackerViewModel(
                 }
             )
             _isSyncingCalendar.value = false
+        }
+    }
+
+    fun upsertSavingsGoal(
+        goalId: String?,
+        title: String,
+        targetAmountCents: Long,
+        savedAmountCents: Long,
+        categoryIconName: String,
+        onSaved: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            repository.upsertSavingsGoal(
+                userId = currentUserId,
+                goalId = goalId,
+                title = title,
+                targetAmountCents = targetAmountCents,
+                savedAmountCents = savedAmountCents,
+                categoryIconName = categoryIconName,
+            ).fold(
+                onSuccess = { onSaved() },
+                onFailure = { error ->
+                    _mutationError.value = error.localizedMessage ?: "Failed to save savings goal."
+                }
+            )
+        }
+    }
+
+    fun updateSavingsGoalProgress(goalId: String, savedAmountCents: Long) {
+        viewModelScope.launch {
+            repository.updateSavingsGoalProgress(currentUserId, goalId, savedAmountCents).onFailure { error ->
+                _mutationError.value = error.localizedMessage ?: "Failed to update savings progress."
+            }
+        }
+    }
+
+    fun deleteSavingsGoal(goalId: String) {
+        viewModelScope.launch {
+            repository.deleteSavingsGoal(currentUserId, goalId).onFailure { error ->
+                _mutationError.value = error.localizedMessage ?: "Failed to delete savings goal."
+            }
         }
     }
 

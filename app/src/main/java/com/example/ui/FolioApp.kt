@@ -99,11 +99,13 @@ import com.example.data.ExpenseRepository
 import com.example.data.MoneyFormatter
 import com.example.data.ResidenceCountryCatalog
 import com.example.data.ResidenceCountryOption
+import com.example.data.SavingsGoal
 import com.example.ui.screens.BudgetEditSheet
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.ExpenseEntrySheet
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SalaryPlanSheet
+import com.example.ui.screens.SavingsGoalEditSheet
 import com.example.ui.screens.ThemeCustomizerSheet
 import com.example.ui.screens.TodayLedgerScreen
 import com.example.ui.screens.WorkScheduleEditSheet
@@ -260,6 +262,10 @@ private fun FolioAuthenticatedShell(
 
     // Work schedule & daily costs sheet state
     var showWorkScheduleSheet by remember { mutableStateOf(false) }
+
+    // Savings goal sheet state
+    var showSavingsGoalSheet by remember { mutableStateOf(false) }
+    var editingSavingsGoal by remember { mutableStateOf<SavingsGoal?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -539,6 +545,27 @@ private fun FolioAuthenticatedShell(
                                     },
                                     onOpenBudgets = { currentTab = FolioTab.BUDGETS },
                                     onEditSalaryPlan = { showSalaryPlanSheet = true },
+                                    onAddSavingsGoal = {
+                                        editingSavingsGoal = null
+                                        showSavingsGoalSheet = true
+                                    },
+                                    onEditSavingsGoal = { goal ->
+                                        editingSavingsGoal = goal
+                                        showSavingsGoalSheet = true
+                                    },
+                                    onUpdateGoalProgress = { goalId, newSavedCents ->
+                                        val clampedCents = newSavedCents.coerceIn(0L, 10_000_000_000_000L)
+                                        val goal = data.savingsGoals.firstOrNull { it.id == goalId }
+                                        viewModel.updateSavingsGoalProgress(goalId, clampedCents)
+                                        if (goal != null && clampedCents >= goal.targetAmountCents && !goal.isCompleted) {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    message = "Goal completed: ${goal.title}!",
+                                                    duration = SnackbarDuration.Short,
+                                                )
+                                            }
+                                        }
+                                    },
                                     modifier = contentModifier,
                                 )
 
@@ -726,6 +753,54 @@ private fun FolioAuthenticatedShell(
                 )
             },
             onDismiss = { showWorkScheduleSheet = false },
+        )
+    }
+
+    if (showSavingsGoalSheet && currentData != null) {
+        SavingsGoalEditSheet(
+            goal = editingSavingsGoal,
+            currency = currentData.currency,
+            onSave = { goalId, title, targetCents, savedCents, iconName ->
+                viewModel.upsertSavingsGoal(
+                    goalId = goalId,
+                    title = title,
+                    targetAmountCents = targetCents,
+                    savedAmountCents = savedCents,
+                    categoryIconName = iconName,
+                    onSaved = {
+                        showSavingsGoalSheet = false
+                        editingSavingsGoal = null
+                        scope.launch {
+                            val msg = if (savedCents >= targetCents) {
+                                "Goal completed: $title!"
+                            } else if (goalId == null) {
+                                "Savings goal created: $title"
+                            } else {
+                                "Savings goal updated: $title"
+                            }
+                            snackbarHostState.showSnackbar(
+                                message = msg,
+                                duration = SnackbarDuration.Short,
+                            )
+                        }
+                    }
+                )
+            },
+            onDelete = { goalId ->
+                viewModel.deleteSavingsGoal(goalId)
+                showSavingsGoalSheet = false
+                editingSavingsGoal = null
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        message = "Savings goal removed.",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+            onDismiss = {
+                showSavingsGoalSheet = false
+                editingSavingsGoal = null
+            }
         )
     }
 

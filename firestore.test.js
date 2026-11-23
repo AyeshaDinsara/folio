@@ -629,3 +629,83 @@ test("Owner and validation rules for residenceCountryCode on settings/preference
     })
   );
 });
+
+test("Owner and isolation rules for savingsGoals (car, dress, medicine, etc.)", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+  const aliceGoalsCol = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("savingsGoals");
+
+  // Create valid savings goal
+  await assertSucceeds(
+    aliceGoalsCol.doc("goal_car").set({
+      userId: ALICE_UID,
+      title: "New Electric Car",
+      targetAmountCents: 250000000,
+      savedAmountCents: 50000000,
+      categoryIconName: "car",
+      isCompleted: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // List goals
+  await assertSucceeds(
+    aliceGoalsCol.orderBy("createdAt", "desc").get()
+  );
+
+  // Partial progress update
+  await assertSucceeds(
+    aliceGoalsCol.doc("goal_car").update({
+      savedAmountCents: 250000000,
+      isCompleted: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject negative saved amount
+  await assertFails(
+    aliceGoalsCol.doc("goal_car").update({
+      savedAmountCents: -500,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject invalid target (0 or negative)
+  await assertFails(
+    aliceGoalsCol.doc("goal_bad").set({
+      userId: ALICE_UID,
+      title: "Dress",
+      targetAmountCents: 0,
+      savedAmountCents: 0,
+      categoryIconName: "dress",
+      isCompleted: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Reject cross-user read and write by Bob
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("savingsGoals").get()
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("savingsGoals")
+      .doc("goal_car")
+      .update({
+        savedAmountCents: 100,
+        updatedAt: new Date(Date.now() - 500),
+      })
+  );
+
+  // Delete owned goal
+  await assertSucceeds(aliceGoalsCol.doc("goal_car").delete());
+});
+

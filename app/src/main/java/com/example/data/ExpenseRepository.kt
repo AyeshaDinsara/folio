@@ -407,6 +407,112 @@ class ExpenseRepository(
         }
     }
 
+    fun observeSavingsGoals(userId: String): Flow<List<SavingsGoal>> =
+        db.collection("users").document(userId).collection("savingsGoals")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(SavingsGoal::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+
+    suspend fun upsertSavingsGoal(
+        userId: String,
+        goalId: String?,
+        title: String,
+        targetAmountCents: Long,
+        savedAmountCents: Long,
+        categoryIconName: String,
+    ): Result<Unit> {
+        val isNew = goalId.isNullOrBlank()
+        val docRef = if (isNew) {
+            db.collection("users").document(userId).collection("savingsGoals").document()
+        } else {
+            db.collection("users").document(userId).collection("savingsGoals").document(goalId!!)
+        }
+        val docPath = docRef.path
+        return try {
+            val uid = requireUserId(userId)
+            val cleanTitle = title.trim().take(80)
+            require(cleanTitle.isNotEmpty()) { "Goal title cannot be empty" }
+            require(targetAmountCents in 1L..10_000_000_000_000L) { "Target amount must be greater than 0" }
+            require(savedAmountCents in 0L..10_000_000_000_000L) { "Saved amount cannot be negative" }
+
+            val isCompleted = savedAmountCents >= targetAmountCents
+            val cleanIconName = categoryIconName.trim().take(50).ifBlank { "savings" }
+            val payload = mutableMapOf<String, Any?>(
+                "userId" to uid,
+                "title" to cleanTitle,
+                "targetAmountCents" to targetAmountCents,
+                "savedAmountCents" to savedAmountCents,
+                "categoryIconName" to cleanIconName,
+                "isCompleted" to isCompleted,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (isNew) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload.filterValues { it != null }.mapValues { it.value!! }).await()
+            } else {
+                payload.remove("userId")
+                docRef.update(payload.filterValues { it != null }.mapValues { it.value!! }).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateSavingsGoalProgress(
+        userId: String,
+        goalId: String,
+        savedAmountCents: Long,
+    ): Result<Unit> {
+        val docPath = "users/$userId/savingsGoals/$goalId"
+        return try {
+            val uid = requireUserId(userId)
+            require(goalId.isNotBlank()) { "Goal ID cannot be blank" }
+            require(savedAmountCents in 0L..10_000_000_000_000L) { "Saved amount cannot be negative" }
+
+            val docRef = db.collection("users").document(uid).collection("savingsGoals").document(goalId)
+            val snap = docRef.get().await()
+            val targetCents = snap.getLong("targetAmountCents") ?: 1L
+            val isCompleted = savedAmountCents >= targetCents
+
+            docRef.update(
+                mapOf(
+                    "savedAmountCents" to savedAmountCents,
+                    "isCompleted" to isCompleted,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSavingsGoal(userId: String, goalId: String): Result<Unit> {
+        val docPath = "users/$userId/savingsGoals/$goalId"
+        return try {
+            val uid = requireUserId(userId)
+            require(goalId.isNotBlank()) { "Goal ID cannot be blank" }
+            db.collection("users").document(uid).collection("savingsGoals").document(goalId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveWorkSchedule(userId: String, plan: WorkSchedulePlan): Result<Unit> {
         val cleanMonthKey = plan.monthKey.trim()
         val docPath = "users/$userId/workSchedules/$cleanMonthKey"

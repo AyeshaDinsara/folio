@@ -114,11 +114,17 @@ fun BudgetsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
                             Text(
                                 text = "${DateUtils.formatMonthLabel(data.selectedMonthKey)} Budgets",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${data.budgetProgressList.size} active category caps",
@@ -187,9 +193,10 @@ fun BudgetsScreen(
                         val approachingCount = data.budgetProgressList.count { it.severity == AlertSeverity.APPROACHING }
                         val healthyCount = data.budgetProgressList.count { it.severity == AlertSeverity.HEALTHY }
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             StatusCountPill(
                                 label = "$exceededCount Over",
@@ -496,7 +503,11 @@ private fun BudgetProgressCard(
                     text = "${MoneyFormatter.formatCents(progress.spentCents, currency)} spent",
                     style = MoneyCompactStyle,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("budget_spent_${progress.category.name.lowercase()}")
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag("budget_spent_${progress.category.name.lowercase()}")
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
@@ -508,7 +519,11 @@ private fun BudgetProgressCard(
                     style = MoneyCompactStyle,
                     color = statusColor,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.testTag("budget_remaining_${progress.category.name.lowercase()}")
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag("budget_remaining_${progress.category.name.lowercase()}")
                 )
             }
         }

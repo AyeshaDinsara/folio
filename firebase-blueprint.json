@@ -328,6 +328,57 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Custom savings goal (car, dress, medicine, vacation, etc.) with target and saved amounts and completion status.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the goal owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "User-specified name of the savings goal (1-80 characters)."
+        },
+        "targetAmountCents": {
+          "type": "integer",
+          "description": "Target savings amount in minor currency units, strictly positive."
+        },
+        "savedAmountCents": {
+          "type": "integer",
+          "description": "Currently saved amount in minor currency units, non-negative."
+        },
+        "categoryIconName": {
+          "type": "string",
+          "description": "Identifier for goal icon (e.g. car, dress, meds, laptop, home, flight, default)."
+        },
+        "isCompleted": {
+          "type": "boolean",
+          "description": "Whether the savings goal has been fully met."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "targetAmountCents",
+        "savedAmountCents",
+        "categoryIconName",
+        "isCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -360,6 +411,12 @@
         "$ref": "#/entities/WorkSchedulePlan"
       },
       "description": "User-isolated monthly workdays, holidays, poya days, leaves, salary date, and daily cost schedules."
+    },
+    "/users/{userId}/savingsGoals/{goalId}": {
+      "schema": {
+        "$ref": "#/entities/SavingsGoal"
+      },
+      "description": "User-isolated custom savings goals with progress tracking and completion state."
     }
   }
 }
