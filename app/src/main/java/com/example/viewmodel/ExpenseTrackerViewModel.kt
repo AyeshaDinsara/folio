@@ -27,6 +27,7 @@ import com.example.data.SalaryPlan
 import com.example.data.SavingsGoal
 import com.example.data.UserPreferences
 import com.example.data.UserSettingsStore
+import com.example.data.ParsedSmsTransaction
 import com.example.data.WorkDayStatus
 import com.example.data.WorkScheduleCalculator
 import com.example.data.WorkSchedulePlan
@@ -123,6 +124,12 @@ class ExpenseTrackerViewModel(
     val isSyncingCalendar: StateFlow<Boolean> = _isSyncingCalendar.asStateFlow()
     private val _calendarSyncMessage = MutableStateFlow<String?>(null)
     val calendarSyncMessage: StateFlow<String?> = _calendarSyncMessage.asStateFlow()
+
+    private val _incomingSmsEvent = MutableStateFlow<ParsedSmsTransaction?>(null)
+    val incomingSmsEvent: StateFlow<ParsedSmsTransaction?> = _incomingSmsEvent.asStateFlow()
+
+    private val _smsSyncMessage = MutableStateFlow<String?>(null)
+    val smsSyncMessage: StateFlow<String?> = _smsSyncMessage.asStateFlow()
 
     private var categorizeJob: Job? = null
 
@@ -232,6 +239,14 @@ class ExpenseTrackerViewModel(
                     lastCloudCountry = cloudCountry
                 }
         }
+        viewModelScope.launch {
+            _selectedMonthKey.collect { monthKey ->
+                val existing = settingsStore.observeSyncedCalendarEvents(currentUserId, monthKey).first()
+                if (existing.isEmpty() && !_isSyncingCalendar.value) {
+                    syncGoogleCalendarHolidays(monthKey = monthKey)
+                }
+            }
+        }
     }
 
     private data class LedgerSyncBundle(
@@ -333,6 +348,7 @@ class ExpenseTrackerViewModel(
             plans = workSchedules,
             monthKey = monthKey,
             nowMillis = nowMillis,
+            syncedCalendarEvents = syncedEvents.associateBy { it.dayOfMonth },
         )
 
         FolioDashboardData(

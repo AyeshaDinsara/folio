@@ -56,6 +56,8 @@ service cloud.firestore {
              isValidCategory(data.category) &&
              data.autoCategorized is bool &&
              (!('autoCategoryReason' in data) || (data.autoCategoryReason is string && data.autoCategoryReason.size() <= 120)) &&
+             (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 30)) &&
+             (!('cardLast4' in data) || (data.cardLast4 is string && data.cardLast4.size() <= 10)) &&
              data.expenseDateMillis is int &&
              data.expenseDateMillis > 0 &&
              data.monthKey is string &&
@@ -199,6 +201,8 @@ service cloud.firestore {
                          'category',
                          'autoCategorized',
                          'autoCategoryReason',
+                         'paymentMethod',
+                         'cardLast4',
                          'expenseDateMillis',
                          'monthKey',
                          'createdAt',
@@ -217,6 +221,8 @@ service cloud.firestore {
                          'category',
                          'autoCategorized',
                          'autoCategoryReason',
+                         'paymentMethod',
+                         'cardLast4',
                          'expenseDateMillis',
                          'monthKey',
                          'updatedAt'

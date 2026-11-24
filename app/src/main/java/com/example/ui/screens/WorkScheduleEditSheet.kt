@@ -100,13 +100,21 @@ fun WorkScheduleEditSheet(
         offWorkDatesInput,
         existingPlan,
     ) {
+        val pOff = parseDayNumberList(offWorkDatesInput)
+        val pHoliday = parseDayNumberList(holidayDatesInput)
+        val pPoya = parseDayNumberList(poyaDatesInput)
+        val pLeave = parseDayNumberList(leaveDatesInput)
+        val cleanedExtraWork = existingPlan.extraWorkDates.filterNot {
+            it in pOff || it in pHoliday || it in pPoya || it in pLeave
+        }
         existingPlan.copy(
             monthKey = monthKey,
             workDaysOfWeek = selectedWeekDays.sorted().map { it.toLong() },
-            offWorkDates = parseDayNumberList(offWorkDatesInput),
-            holidayDates = parseDayNumberList(holidayDatesInput),
-            poyaDates = parseDayNumberList(poyaDatesInput),
-            leaveDates = parseDayNumberList(leaveDatesInput),
+            extraWorkDates = cleanedExtraWork,
+            offWorkDates = pOff,
+            holidayDates = pHoliday,
+            poyaDates = pPoya,
+            leaveDates = pLeave,
             salaryDayOfMonth = salaryDay,
             dailyTransportCostCents = 0L,
             dailyFixedCostCents = parsedFixed ?: 0L,
@@ -168,12 +176,12 @@ fun WorkScheduleEditSheet(
                 ) {
                     Column {
                         Text(
-                            text = "${previewSummary.totalWorkDaysInMonth} work days • ${previewSummary.daysUntilNextSalary}d to salary",
+                            text = "${previewSummary.workDaysUntilNextSalary} work days until salary",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = "${previewSummary.remainingWorkDaysInMonth} remaining to work this month",
+                            text = "${previewSummary.totalWorkDaysInMonth} work days in month (${previewSummary.daysUntilNextSalary}d to salary)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
@@ -186,10 +194,10 @@ fun WorkScheduleEditSheet(
                 }
             }
 
-            // Weekly Working Days (checked = Work day, unchecked = No-Work day)
+            // Weekly Working Days
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Working Days Each Week (unchecked = No-Work days)",
+                    text = "Working Days Each Week",
                     style = MaterialTheme.typography.labelLarge
                 )
                 FlowRow(
@@ -227,7 +235,7 @@ fun WorkScheduleEditSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Salary Date (Day of Month)",
+                        text = "Salary Date",
                         style = MaterialTheme.typography.labelLarge
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -274,9 +282,6 @@ fun WorkScheduleEditSheet(
                 label = { Text("Fixed Cost / Workday") },
                 prefix = { Text("${currency.symbol} ") },
                 placeholder = { Text(currency.samplePlaceholder) },
-                supportingText = {
-                    Text("Applied only on working days • Skipped on off, holiday, Poya & leave days")
-                },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = if (currency.fractionDigits == 0) KeyboardType.Number else KeyboardType.Decimal
                 ),
@@ -289,9 +294,9 @@ fun WorkScheduleEditSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-            // Quick date lists (or tap any calendar cell)
+            // Quick date lists
             Text(
-                text = "Special Dates (day numbers, e.g. 5, 14, 24 — or tap dates on calendar)",
+                text = "Holidays, Poya & Leaves",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -364,17 +369,25 @@ fun WorkScheduleEditSheet(
                 onClick = {
                     val fCents = MoneyFormatter.parseOptionalNonNegativeAmountToCents(fixedText, currency)
                     if (fCents == null) {
-                        validationError = "Enter a valid non-negative workday fixed cost amount."
+                        validationError = "Enter a valid amount."
                         return@Button
+                    }
+                    val pOff = parseDayNumberList(offWorkDatesInput)
+                    val pHoliday = parseDayNumberList(holidayDatesInput)
+                    val pPoya = parseDayNumberList(poyaDatesInput)
+                    val pLeave = parseDayNumberList(leaveDatesInput)
+                    val cleanedExtraWork = existingPlan.extraWorkDates.filterNot {
+                        it in pOff || it in pHoliday || it in pPoya || it in pLeave
                     }
                     onSave(
                         existingPlan.copy(
                             monthKey = monthKey,
                             workDaysOfWeek = selectedWeekDays.sorted().map { it.toLong() },
-                            offWorkDates = parseDayNumberList(offWorkDatesInput),
-                            holidayDates = parseDayNumberList(holidayDatesInput),
-                            poyaDates = parseDayNumberList(poyaDatesInput),
-                            leaveDates = parseDayNumberList(leaveDatesInput),
+                            extraWorkDates = cleanedExtraWork,
+                            offWorkDates = pOff,
+                            holidayDates = pHoliday,
+                            poyaDates = pPoya,
+                            leaveDates = pLeave,
                             salaryDayOfMonth = salaryDay.coerceIn(1, 31),
                             dailyTransportCostCents = 0L,
                             dailyFixedCostCents = fCents,

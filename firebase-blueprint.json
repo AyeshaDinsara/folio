@@ -45,6 +45,15 @@
           "type": "string",
           "description": "Optional short explanation for why the category was suggested (0-120 characters)."
         },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["UNSPECIFIED", "CREDIT_CARD", "DEBIT_CARD", "BANK_TRANSFER", "SALARY"],
+          "description": "Payment instrument used: Cash, Credit Card, Debit Card, Bank Transfer, or Salary."
+        },
+        "cardLast4": {
+          "type": "string",
+          "description": "Optional last 4 digits of the card or account extracted from SMS."
+        },
         "expenseDateMillis": {
           "type": "integer",
           "description": "Epoch milliseconds of the expense date."

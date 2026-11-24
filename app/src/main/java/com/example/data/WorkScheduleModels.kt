@@ -172,7 +172,10 @@ data class WorkScheduleSummary(
     val remainingFixedCostCents: Long,
     val remainingCombinedCostCents: Long,
     val dayCells: List<WorkDayCell>,
-)
+) {
+    val workDaysUntilNextSalaryCostCents: Long
+        get() = (workDaysUntilNextSalary * dailyWorkDayCombinedCostCents).coerceAtLeast(0L)
+}
 
 object WorkScheduleCalculator {
     private val monthDateFmt = SimpleDateFormat("MMM d", Locale.US)
@@ -212,6 +215,7 @@ object WorkScheduleCalculator {
         plans: List<WorkSchedulePlan>,
         monthKey: String,
         nowMillis: Long = System.currentTimeMillis(),
+        syncedCalendarEvents: Map<Int, CalendarHolidayEvent> = emptyMap(),
     ): WorkScheduleSummary {
         val exactPlan = plans.firstOrNull { it.monthKey == monthKey || it.id == monthKey }
         val templatePlan = exactPlan ?: plans.maxByOrNull { it.monthKey }?.copy(
@@ -223,7 +227,31 @@ object WorkScheduleCalculator {
             poyaDates = emptyList(),
             leaveDates = emptyList(),
         )
-        val activePlan = templatePlan ?: WorkSchedulePlan.defaultForMonth(monthKey)
+        var activePlan = templatePlan ?: WorkSchedulePlan.defaultForMonth(monthKey)
+
+        if (syncedCalendarEvents.isNotEmpty()) {
+            val syncedPoya = syncedCalendarEvents.values.filter { it.isPoyaDay }.map { it.dayOfMonth.toLong() }.toSet()
+            val syncedHolidays = syncedCalendarEvents.values.filterNot { it.isPoyaDay }.map { it.dayOfMonth.toLong() }.toSet()
+            val leaveSet = activePlan.leaveDateSet.map { it.toLong() }.toSet()
+            val offSet = activePlan.offWorkDateSet.map { it.toLong() }.toSet()
+            val extraWorkSet = activePlan.extraWorkDateSet.map { it.toLong() }.toSet()
+
+            val mergedPoya = (activePlan.poyaDates + syncedPoya)
+                .filterNot { it in leaveSet || it in offSet || it in extraWorkSet }
+                .distinct()
+                .sorted()
+            val mergedHolidays = (activePlan.holidayDates + syncedHolidays)
+                .filterNot { it in leaveSet || it in offSet || it in extraWorkSet || it in mergedPoya }
+                .distinct()
+                .sorted()
+            val cleanedExtraWork = activePlan.extraWorkDates.filterNot { it in mergedPoya || it in mergedHolidays }
+
+            activePlan = activePlan.copy(
+                extraWorkDates = cleanedExtraWork,
+                holidayDates = mergedHolidays,
+                poyaDates = mergedPoya,
+            )
+        }
 
         val parts = monthKey.split("-")
         val year = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
@@ -335,9 +363,9 @@ object WorkScheduleCalculator {
                 set(Calendar.DAY_OF_MONTH, activePlan.salaryDayOfMonth.coerceIn(1, maxNext))
             }
         }
-        val daysUntilNextSalary = ((nextSalaryCal.timeInMillis - todayCal.timeInMillis) / 86_400_000L)
-            .toInt()
-            .coerceAtLeast(0)
+        val daysUntilNextSalary = java.lang.Math.round(
+            (nextSalaryCal.timeInMillis - todayCal.timeInMillis).toDouble() / 86_400_000.0
+        ).toInt().coerceAtLeast(0)
         val nextSalaryLabel = if (daysUntilNextSalary == 0) {
             "Today (${synchronized(monthDateFmt) { monthDateFmt.format(Date(nextSalaryCal.timeInMillis)) }})"
         } else {
@@ -351,16 +379,20 @@ object WorkScheduleCalculator {
                 add(Calendar.DAY_OF_MONTH, offset)
             }
             val checkKey = DateUtils.monthKeyFromMillis(checkCal.timeInMillis)
-            val checkPlan = plans.firstOrNull { it.monthKey == checkKey || it.id == checkKey }
-                ?: activePlan.copy(
-                    id = checkKey,
-                    monthKey = checkKey,
-                    extraWorkDates = emptyList(),
-                    offWorkDates = emptyList(),
-                    holidayDates = emptyList(),
-                    poyaDates = emptyList(),
-                    leaveDates = emptyList(),
-                )
+            val checkPlan = if (checkKey == activePlan.monthKey) {
+                activePlan
+            } else {
+                plans.firstOrNull { it.monthKey == checkKey || it.id == checkKey }
+                    ?: activePlan.copy(
+                        id = checkKey,
+                        monthKey = checkKey,
+                        extraWorkDates = emptyList(),
+                        offWorkDates = emptyList(),
+                        holidayDates = emptyList(),
+                        poyaDates = emptyList(),
+                        leaveDates = emptyList(),
+                    )
+            }
             val (checkStatus, _) = resolveDayStatus(
                 dayOfMonth = checkCal.get(Calendar.DAY_OF_MONTH),
                 dayOfWeekIso = isoDayOfWeek(checkCal.get(Calendar.DAY_OF_WEEK)),

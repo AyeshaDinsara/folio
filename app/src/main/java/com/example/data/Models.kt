@@ -288,6 +288,24 @@ enum class CurrencyOption(
     }
 }
 
+enum class PaymentMethod(
+    val displayName: String,
+    val shortLabel: String,
+) {
+    UNSPECIFIED("Cash / Other", "Cash"),
+    CREDIT_CARD("Credit Card", "Credit Card"),
+    DEBIT_CARD("Debit Card", "Debit Card"),
+    BANK_TRANSFER("Bank Transfer", "Transfer"),
+    SALARY("Salary Credit", "Salary");
+
+    companion object {
+        fun fromRaw(raw: String?): PaymentMethod {
+            if (raw.isNullOrBlank()) return UNSPECIFIED
+            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: UNSPECIFIED
+        }
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class Expense(
@@ -299,6 +317,8 @@ data class Expense(
     val category: String = ExpenseCategory.OTHER.name,
     val autoCategorized: Boolean = false,
     val autoCategoryReason: String? = null,
+    val paymentMethod: String = PaymentMethod.UNSPECIFIED.name,
+    val cardLast4: String? = null,
     val expenseDateMillis: Long = 0L,
     val monthKey: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -306,6 +326,9 @@ data class Expense(
 ) {
     val categoryEnum: ExpenseCategory
         get() = ExpenseCategory.fromRaw(category)
+
+    val paymentMethodEnum: PaymentMethod
+        get() = PaymentMethod.fromRaw(paymentMethod)
 }
 
 @Keep

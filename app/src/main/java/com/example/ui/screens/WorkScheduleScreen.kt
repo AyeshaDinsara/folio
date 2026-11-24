@@ -130,11 +130,6 @@ fun WorkScheduleScreen(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    Text(
-                        text = if (summary.hasSavedPlan) "Saved work & cost plan" else "Default Mon–Fri pattern • Tap Edit to customize",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
                 IconButton(
                     onClick = { onShiftMonth(1) },
@@ -323,10 +318,10 @@ private fun WorkCountdownHeroCard(
                                 modifier = Modifier.testTag("days_until_salary_text")
                             )
                             Text(
-                                text = "${summary.nextSalaryDateLabel} • ${summary.workDaysUntilNextSalary} work ${if (summary.workDaysUntilNextSalary == 1) "day" else "days"} left",
+                                text = summary.nextSalaryDateLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -358,16 +353,20 @@ private fun WorkCountdownHeroCard(
                                 )
                             }
                             Text(
-                                text = "${summary.remainingWorkDaysInMonth} left",
+                                text = if (summary.daysUntilNextSalary == 0) {
+                                    "0 days"
+                                } else {
+                                    "${summary.workDaysUntilNextSalary} ${if (summary.workDaysUntilNextSalary == 1) "day" else "days"}"
+                                },
                                 style = MoneyHeroStyle.copy(fontSize = 26.sp, lineHeight = 30.sp),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.testTag("days_to_work_text")
                             )
                             Text(
-                                text = "${summary.totalWorkDaysInMonth} total • ${summary.completedWorkDaysInMonth} done",
+                                text = if (summary.daysUntilNextSalary == 0) "Payday today" else "Until salary (${summary.nextSalaryDateLabel})",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -473,19 +472,14 @@ private fun DailyWorkCostsCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Fixed Cost / Workday",
+                            text = "Daily Cost / Workday",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "${MoneyFormatter.formatCents(summary.dailyWorkDayCombinedCostCents, currency)} / workday",
+                            text = MoneyFormatter.formatCents(summary.dailyWorkDayCombinedCostCents, currency),
                             style = MoneyRowStyle,
                             color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Applied to working days only • Skipped on off, holiday, Poya & leave days",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -498,14 +492,14 @@ private fun DailyWorkCostsCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Remaining (${summary.remainingWorkDaysInMonth} workdays left)",
+                        text = "Until Salary (${summary.workDaysUntilNextSalary} workdays)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = MoneyFormatter.formatCents(summary.remainingCombinedCostCents, currency),
+                        text = MoneyFormatter.formatCents(summary.workDaysUntilNextSalaryCostCents, currency),
                         style = MoneyRowStyle,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -540,15 +534,22 @@ private fun DailyWorkCostsCard(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 val netAfterDailyCosts = salaryAllowanceCents - summary.monthlyCombinedCostCents
                 val folioColors = LocalFolioColors.current
-                Text(
-                    text = if (netAfterDailyCosts >= 0L) {
-                        "After workday fixed costs, ${MoneyFormatter.formatCents(netAfterDailyCosts, currency)} stays in your spendable salary allowance."
-                    } else {
-                        "Monthly workday fixed costs exceed your spendable allowance by ${MoneyFormatter.formatCents(-netAfterDailyCosts, currency)}."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (netAfterDailyCosts >= 0L) folioColors.healthy else folioColors.exceeded,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Net spendable allowance",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = MoneyFormatter.formatCents(netAfterDailyCosts, currency),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (netAfterDailyCosts >= 0L) folioColors.healthy else folioColors.exceeded,
+                    )
+                }
             }
         }
     }
@@ -573,12 +574,12 @@ private fun WorkCalendarCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Work, Holiday, Poya & Leave Calendar",
+                    text = "Monthly Calendar",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Tap any date to mark a Working day, No-Work day, Holiday, Poya day, Leave, or Salary date.",
+                    text = "Tap any day to change status or set salary date",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -879,24 +880,18 @@ private fun GoogleCalendarSyncCard(
                     checked = includeObservances,
                     onCheckedChange = { includeObservances = it },
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Include regional observances",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Auto-marks public holidays & Full Moon Poya days while keeping your leaves.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "Include regional observances",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
             }
 
             if (syncedEvents.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Text(
-                    text = "Synced for $monthLabel (${syncedEvents.size})",
+                    text = "Synced Holidays & Poya (${syncedEvents.size})",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -938,7 +933,7 @@ private fun GoogleCalendarSyncCard(
                 }
             } else {
                 Text(
-                    text = "Tap Sync Calendar to auto-detect ${country.name} holidays & Poya days for $monthLabel.",
+                    text = "No holidays synced yet for $monthLabel.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -83,6 +83,8 @@ class ExpenseRepository(
         autoCategorized: Boolean,
         autoCategoryReason: String?,
         expenseDateMillis: Long,
+        paymentMethod: PaymentMethod = PaymentMethod.UNSPECIFIED,
+        cardLast4: String? = null,
     ): Result<Unit> {
         var docPath = "users/$userId/expenses"
         return try {
@@ -90,6 +92,7 @@ class ExpenseRepository(
             val cleanMerchant = merchant.trim().take(80)
             val cleanDescription = description.trim().take(200)
             val cleanReason = autoCategoryReason?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+            val cleanCardLast4 = cardLast4?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
             require(amountCents in 1L..10_000_000_000_000L) { "Amount must be greater than 0" }
             require(cleanMerchant.isNotEmpty()) { "Merchant or title cannot be empty" }
             require(expenseDateMillis > 0L) { "Expense date must be valid" }
@@ -106,6 +109,8 @@ class ExpenseRepository(
                 "category" to category.name,
                 "autoCategorized" to autoCategorized,
                 "autoCategoryReason" to cleanReason,
+                "paymentMethod" to if (paymentMethod != PaymentMethod.UNSPECIFIED) paymentMethod.name else null,
+                "cardLast4" to cleanCardLast4,
                 "expenseDateMillis" to expenseDateMillis,
                 "monthKey" to monthKey,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -132,6 +137,8 @@ class ExpenseRepository(
         autoCategorized: Boolean,
         autoCategoryReason: String?,
         expenseDateMillis: Long,
+        paymentMethod: PaymentMethod = PaymentMethod.UNSPECIFIED,
+        cardLast4: String? = null,
     ): Result<Unit> {
         var docPath = "users/$userId/expenses/$expenseId"
         return try {
@@ -140,6 +147,7 @@ class ExpenseRepository(
             val cleanMerchant = merchant.trim().take(80)
             val cleanDescription = description.trim().take(200)
             val cleanReason = autoCategoryReason?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+            val cleanCardLast4 = cardLast4?.trim()?.take(10)?.takeIf { it.isNotEmpty() }
             require(amountCents in 1L..10_000_000_000_000L) { "Amount must be greater than 0" }
             require(cleanMerchant.isNotEmpty()) { "Merchant or title cannot be empty" }
             require(expenseDateMillis > 0L) { "Expense date must be valid" }
@@ -160,6 +168,12 @@ class ExpenseRepository(
             )
             if (cleanReason != null) {
                 updates["autoCategoryReason"] = cleanReason
+            }
+            if (paymentMethod != PaymentMethod.UNSPECIFIED) {
+                updates["paymentMethod"] = paymentMethod.name
+            }
+            if (cleanCardLast4 != null) {
+                updates["cardLast4"] = cleanCardLast4
             } else {
                 updates["autoCategoryReason"] = FieldValue.delete()
             }

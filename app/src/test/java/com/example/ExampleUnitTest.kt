@@ -469,4 +469,97 @@ class ExampleUnitTest {
         val decoded = CalendarEventStorageCodec.decode(encoded)
         assertEquals(events, decoded)
     }
+
+    @Test
+    fun workScheduleCalculator_edgeCasesAndCalculations() {
+        // Test leap year February 2024 (29 days) vs non-leap February 2026 (28 days)
+        val feb2026Summary = WorkScheduleCalculator.calculate(
+            plans = emptyList(),
+            monthKey = "2026-02",
+            nowMillis = Calendar.getInstance().apply { set(2026, Calendar.FEBRUARY, 10, 0, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+        )
+        assertEquals(28, feb2026Summary.daysInMonth)
+        assertEquals(
+            feb2026Summary.daysInMonth,
+            feb2026Summary.totalWorkDaysInMonth + feb2026Summary.noWorkDaysCount +
+                feb2026Summary.holidayDaysCount + feb2026Summary.poyaDaysCount + feb2026Summary.leaveDaysCount
+        )
+
+        val feb2024Summary = WorkScheduleCalculator.calculate(
+            plans = emptyList(),
+            monthKey = "2024-02",
+            nowMillis = Calendar.getInstance().apply { set(2024, Calendar.FEBRUARY, 10, 0, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+        )
+        assertEquals(29, feb2024Summary.daysInMonth)
+
+        // Test cost consistency and sum breakdown
+        val customPlan = WorkSchedulePlan(
+            monthKey = "2026-03",
+            salaryDayOfMonth = 25,
+            dailyFixedCostCents = 100_000L,
+            holidayDates = listOf(5L),
+            poyaDates = listOf(15L),
+            leaveDates = listOf(20L),
+            offWorkDates = listOf(12L),
+        )
+        val marchSummary = WorkScheduleCalculator.calculate(
+            plans = listOf(customPlan),
+            monthKey = "2026-03",
+            nowMillis = Calendar.getInstance().apply { set(2026, Calendar.MARCH, 15, 0, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+        )
+        assertEquals(31, marchSummary.daysInMonth)
+        assertEquals(
+            marchSummary.daysInMonth,
+            marchSummary.totalWorkDaysInMonth + marchSummary.noWorkDaysCount +
+                marchSummary.holidayDaysCount + marchSummary.poyaDaysCount + marchSummary.leaveDaysCount
+        )
+        assertEquals(
+            marchSummary.monthlyCombinedCostCents,
+            marchSummary.dailyWorkDayCombinedCostCents * marchSummary.totalWorkDaysInMonth
+        )
+
+        // Test workDaysUntilNextSalary strictly excludes Sundays, Poya, Holidays, and Leaves
+        val novPlan = WorkSchedulePlan(
+            monthKey = "2026-11",
+            salaryDayOfMonth = 25,
+            dailyFixedCostCents = 20_000L,
+            holidayDates = listOf(10L),
+            poyaDates = listOf(24L),
+            leaveDates = listOf(18L),
+        )
+        // From Sunday Nov 22 (Sun = no work, Mon Nov 23 = work, Tue Nov 24 = Poya no work, Wed Nov 25 = salary):
+        val sunNov22 = Calendar.getInstance().apply { set(2026, Calendar.NOVEMBER, 22, 10, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+        val sunSummary = WorkScheduleCalculator.calculate(listOf(novPlan), "2026-11", nowMillis = sunNov22)
+        assertEquals(3, sunSummary.daysUntilNextSalary)
+        assertEquals(1, sunSummary.workDaysUntilNextSalary) // Only Mon Nov 23 is work
+        assertEquals(20_000L, sunSummary.workDaysUntilNextSalaryCostCents)
+
+        // From Tue Nov 24 (Poya day before salary):
+        val tueNov24 = Calendar.getInstance().apply { set(2026, Calendar.NOVEMBER, 24, 10, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+        val tueSummary = WorkScheduleCalculator.calculate(listOf(novPlan), "2026-11", nowMillis = tueNov24)
+        assertEquals(1, tueSummary.daysUntilNextSalary)
+        assertEquals(0, tueSummary.workDaysUntilNextSalary) // 0 work days left
+        assertEquals(0L, tueSummary.workDaysUntilNextSalaryCostCents)
+
+        // From Wed Nov 25 (Salary Day itself):
+        val wedNov25 = Calendar.getInstance().apply { set(2026, Calendar.NOVEMBER, 25, 10, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+        val wedSummary = WorkScheduleCalculator.calculate(listOf(novPlan), "2026-11", nowMillis = wedNov25)
+        assertEquals(0, wedSummary.daysUntilNextSalary)
+        assertEquals(0, wedSummary.workDaysUntilNextSalary)
+
+        // Test Google Calendar synced events automatically merged into calculate
+        val syncedEvents = mapOf(
+            15 to CalendarHolidayEvent(15, "Special Holiday", isPoyaDay = false),
+            24 to CalendarHolidayEvent(24, "Full Moon Poya", isPoyaDay = true),
+        )
+        val syncedSummary = WorkScheduleCalculator.calculate(
+            plans = emptyList(),
+            monthKey = "2026-11",
+            nowMillis = sunNov22,
+            syncedCalendarEvents = syncedEvents
+        )
+        assertEquals(1, syncedSummary.poyaDaysCount)
+        assertEquals(1, syncedSummary.holidayDaysCount)
+        assertEquals(1, syncedSummary.workDaysUntilNextSalary) // Excludes Nov 24 Poya automatically
+    }
 }
