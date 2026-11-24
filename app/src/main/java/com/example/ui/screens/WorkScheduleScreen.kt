@@ -262,18 +262,18 @@ private fun WorkCountdownHeroCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    FilledTonalButton(
+                    IconButton(
                         onClick = onOpenEditor,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("edit_work_schedule_button")
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("edit_work_schedule_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp)
+                            contentDescription = "Configure work schedule",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Configure")
                     }
                 }
 
