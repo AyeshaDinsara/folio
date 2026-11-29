@@ -22,18 +22,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.EditCalendar
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -44,7 +43,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -77,8 +75,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.example.data.DataStoreUserSettingsStore
-import com.example.data.UserSettingsStore
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,6 +82,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.ads.RewardedAdManager
+import com.example.ads.findActivity
 import com.example.ai.GeminiExpenseAiService
 import com.example.auth.AuthScreen
 import com.example.auth.signOut
@@ -93,23 +91,36 @@ import com.example.data.AlertSeverity
 import com.example.data.BudgetProgress
 import com.example.data.CategoryBudget
 import com.example.data.CurrencyOption
+import com.example.data.DataStoreUserSettingsStore
 import com.example.data.Expense
 import com.example.data.ExpenseCategory
 import com.example.data.ExpenseRepository
+import com.example.data.MonetizationDefaults
 import com.example.data.MoneyFormatter
+import com.example.data.PremiumPerk
+import com.example.data.ProfilePhotoHelper
 import com.example.data.ResidenceCountryCatalog
 import com.example.data.ResidenceCountryOption
 import com.example.data.SavingsGoal
+import com.example.data.SubscriptionPlan
+import com.example.data.UnlockResult
+import com.example.data.UserMonetizationState
+import com.example.data.UserSettingsStore
 import com.example.ui.screens.BudgetEditSheet
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.ExpenseEntrySheet
+import com.example.ui.screens.FeatureUnlockPromptDialog
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.RewardsAndPlansSheet
 import com.example.ui.screens.SalaryPlanSheet
 import com.example.ui.screens.SavingsGoalEditSheet
+import com.example.ui.screens.SimulatedRewardedAdDialog
 import com.example.ui.screens.ThemeCustomizerSheet
 import com.example.ui.screens.TodayLedgerScreen
+import com.example.ui.screens.TopBarProfileAndCoinsCluster
 import com.example.ui.screens.WorkScheduleEditSheet
 import com.example.ui.screens.WorkScheduleScreen
+import com.example.ui.theme.AppColorPalette
 import com.example.ui.theme.AppThemeSettings
 import com.example.viewmodel.DataUiState
 import com.example.viewmodel.ExpenseTrackerViewModel
@@ -117,6 +128,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import com.google.firebase.auth.userProfileChangeRequest
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -128,7 +140,7 @@ enum class FolioTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    LEDGER(R.string.nav_ledger, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
+    LEDGER(R.string.nav_ledger, Icons.AutoMirrored.Rounded.ReceiptLong, Icons.AutoMirrored.Outlined.ReceiptLong),
     BUDGETS(R.string.nav_budgets, Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     WORK(R.string.nav_work, Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth),
     PROFILE(R.string.nav_profile, Icons.Rounded.Person, Icons.Outlined.Person),
@@ -157,63 +169,65 @@ fun AppNavigation(
     )
     val activeThemeSettings = themeSettings ?: observedThemeSettings
     val scope = rememberCoroutineScope()
-    var showThemeSheet by remember { mutableStateOf(false) }
+    var showAuthThemeSheet by remember { mutableStateOf(false) }
 
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
-    val observedUserCurrency by resolvedSettingsStore
-        .observePrimaryCurrency(user?.uid.orEmpty())
-        .collectAsStateWithLifecycle(initialValue = CurrencyOption.USD)
-    val previewCurrency = observedUserCurrency ?: CurrencyOption.USD
 
     if (user == null) {
         AuthScreen(
             onAuthSuccess = {},
-            onOpenThemeCustomizer = { showThemeSheet = true },
+            onOpenThemeCustomizer = { showAuthThemeSheet = true },
         )
+        if (showAuthThemeSheet) {
+            ThemeCustomizerSheet(
+                themeSettings = activeThemeSettings,
+                previewCurrency = CurrencyOption.USD,
+                enforceCoinLocks = false,
+                onSelectThemeMode = { mode ->
+                    scope.launch { resolvedSettingsStore.saveThemeMode(mode) }
+                },
+                onSelectPalette = { palette ->
+                    scope.launch { resolvedSettingsStore.selectPalette(palette) }
+                },
+                onSaveCustomPalette = { customPalette ->
+                    scope.launch { resolvedSettingsStore.saveCustomPalette(customPalette) }
+                },
+                onDeleteCustomPalette = { paletteId ->
+                    scope.launch { resolvedSettingsStore.deleteCustomPalette(paletteId) }
+                },
+                onDismiss = { showAuthThemeSheet = false },
+            )
+        }
     } else {
         key(user.uid) {
             FolioAuthenticatedShell(
                 currentUserId = user.uid,
+                firebaseUser = user,
                 userEmail = user.email,
                 userDisplayName = user.displayName,
                 settingsStore = resolvedSettingsStore,
                 themeSettings = activeThemeSettings,
-                onOpenThemeCustomizer = { showThemeSheet = true },
             )
         }
     }
+}
 
-    if (showThemeSheet) {
-        ThemeCustomizerSheet(
-            themeSettings = activeThemeSettings,
-            previewCurrency = previewCurrency,
-            onSelectThemeMode = { mode ->
-                scope.launch { resolvedSettingsStore.saveThemeMode(mode) }
-            },
-            onSelectPalette = { palette ->
-                scope.launch { resolvedSettingsStore.selectPalette(palette) }
-            },
-            onSaveCustomPalette = { customPalette ->
-                scope.launch { resolvedSettingsStore.saveCustomPalette(customPalette) }
-            },
-            onDeleteCustomPalette = { paletteId ->
-                scope.launch { resolvedSettingsStore.deleteCustomPalette(paletteId) }
-            },
-            onDismiss = { showThemeSheet = false },
-        )
-    }
+private sealed interface PendingUnlockTarget {
+    data class PresetTheme(val palette: AppColorPalette) : PendingUnlockTarget
+    data object CustomThemeStudio : PendingUnlockTarget
+    data class Perk(val perk: PremiumPerk) : PendingUnlockTarget
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FolioAuthenticatedShell(
     currentUserId: String,
+    firebaseUser: FirebaseUser,
     userEmail: String?,
     userDisplayName: String?,
     settingsStore: UserSettingsStore,
     themeSettings: AppThemeSettings,
-    onOpenThemeCustomizer: () -> Unit,
 ) {
     val viewModel: ExpenseTrackerViewModel = viewModel(
         key = currentUserId,
@@ -243,10 +257,16 @@ private fun FolioAuthenticatedShell(
     val currencySavedEvent by viewModel.currencySavedEvent.collectAsStateWithLifecycle()
     val isSyncingCalendar by viewModel.isSyncingCalendar.collectAsStateWithLifecycle()
     val calendarSyncMessage by viewModel.calendarSyncMessage.collectAsStateWithLifecycle()
+    val monetizationState by settingsStore.observeMonetizationState(currentUserId)
+        .collectAsStateWithLifecycle(initialValue = UserMonetizationState())
 
     var currentTab by remember { mutableStateOf(FolioTab.LEDGER) }
     var showCurrencyPickerDialog by remember { mutableStateOf(false) }
     var showCountryPickerDialog by remember { mutableStateOf(false) }
+    var showThemeSheet by remember { mutableStateOf(false) }
+    var showRewardsSheet by remember { mutableStateOf(false) }
+    var showSimulatedAdDialog by remember { mutableStateOf(false) }
+    var pendingUnlockTarget by remember { mutableStateOf<PendingUnlockTarget?>(null) }
 
     // Expense sheet state
     var showExpenseSheet by remember { mutableStateOf(false) }
@@ -271,8 +291,52 @@ private fun FolioAuthenticatedShell(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val rewardedAdManager = remember(context) {
+        RewardedAdManager(context).apply { initializeAndPreload() }
+    }
 
     val currentData = (dashboardState as? DataUiState.Success)?.data
+    val effectiveDisplayName = remember(monetizationState.displayNameOverride, userDisplayName, userEmail) {
+        monetizationState.displayNameOverride?.takeIf { it.isNotBlank() }
+            ?: userDisplayName?.takeIf { it.isNotBlank() }
+            ?: userEmail?.substringBefore('@')?.replaceFirstChar { it.uppercase() }
+            ?: "Folio"
+    }
+    val avatarInitials = remember(effectiveDisplayName) {
+        effectiveDisplayName
+            .split(" ", ".", "_", "-")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercase() }
+            .ifBlank { "F" }
+    }
+
+    fun launchRewardedAd() {
+        rewardedAdManager.showOrFallback(
+            activity = context.findActivity(),
+            onEarnedReward = { coins, _ ->
+                scope.launch {
+                    val nextBalance = settingsStore.addCoins(currentUserId, coins)
+                    snackbarHostState.showSnackbar("Earned +$coins coins! Balance: $nextBalance")
+                }
+            },
+            onLaunchSimulatedAd = {
+                showSimulatedAdDialog = true
+            },
+        )
+    }
+
+    fun handleSubscriptionChange(plan: SubscriptionPlan) {
+        scope.launch {
+            settingsStore.activateSubscription(currentUserId, plan)
+            val msg = if (plan == SubscriptionPlan.FREE) {
+                "Switched to Free Plan."
+            } else {
+                "${plan.label} (${plan.priceLabel}) active! All themes & features unlocked."
+            }
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        }
+    }
 
     // Show immediate budget warning / exceeded alert notification after saving an expense
     LaunchedEffect(thresholdEvent) {
@@ -323,34 +387,26 @@ private fun FolioAuthenticatedShell(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    title = {
+                    navigationIcon = {
+                        TopBarProfileAndCoinsCluster(
+                            photoPath = monetizationState.profilePhotoPath,
+                            initials = avatarInitials,
+                            coinBalance = monetizationState.coinBalance,
+                            isSubscribed = monetizationState.isSubscribed,
+                            onProfileClick = { currentTab = FolioTab.PROFILE },
+                            onCoinsClick = { showRewardsSheet = true },
+                        )
+                    },
+                    title = {},
+                    actions = {
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(end = 16.dp)
+                                .testTag("topbar_app_name")
                         )
-                    },
-                    actions = {
-                        TextButton(
-                            onClick = { showCurrencyPickerDialog = true },
-                            modifier = Modifier.testTag("topbar_currency_button")
-                        ) {
-                            Text(
-                                text = "${activeCurrency.code} ${activeCurrency.symbol}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(
-                            onClick = onOpenThemeCustomizer,
-                            modifier = Modifier.testTag("topbar_theme_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Palette,
-                                contentDescription = "App theme and colors",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background
@@ -420,12 +476,18 @@ private fun FolioAuthenticatedShell(
                         FolioTab.BUDGETS -> {
                             FloatingActionButton(
                                 onClick = {
+                                    val unlimited = monetizationState.isPerkUnlocked(PremiumPerk.UNLIMITED_BUDGET_CATEGORIES)
                                     val unconfigured = ExpenseCategory.entries.firstOrNull { cat ->
                                         currentData.budgets.none { it.categoryEnum == cat }
                                     } ?: ExpenseCategory.ENTERTAINMENT
-                                    budgetInitialCategory = unconfigured
-                                    editingBudget = currentData.budgets.firstOrNull { it.categoryEnum == unconfigured }
-                                    showBudgetSheet = true
+                                    val isNewCategory = currentData.budgets.none { it.categoryEnum == unconfigured }
+                                    if (!unlimited && isNewCategory && currentData.budgets.size >= MonetizationDefaults.FREE_BUDGET_CATEGORY_LIMIT) {
+                                        pendingUnlockTarget = PendingUnlockTarget.Perk(PremiumPerk.UNLIMITED_BUDGET_CATEGORIES)
+                                    } else {
+                                        budgetInitialCategory = unconfigured
+                                        editingBudget = currentData.budgets.firstOrNull { it.categoryEnum == unconfigured }
+                                        showBudgetSheet = true
+                                    }
                                 },
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -545,9 +607,15 @@ private fun FolioAuthenticatedShell(
                                     },
                                     onOpenBudgets = { currentTab = FolioTab.BUDGETS },
                                     onEditSalaryPlan = { showSalaryPlanSheet = true },
+                                    isUnlimitedGoalsUnlocked = monetizationState.isPerkUnlocked(PremiumPerk.UNLIMITED_SAVINGS_GOALS),
                                     onAddSavingsGoal = {
-                                        editingSavingsGoal = null
-                                        showSavingsGoalSheet = true
+                                        val goalsUnlocked = monetizationState.isPerkUnlocked(PremiumPerk.UNLIMITED_SAVINGS_GOALS)
+                                        if (!goalsUnlocked && data.savingsGoals.size >= MonetizationDefaults.FREE_SAVINGS_GOAL_LIMIT) {
+                                            pendingUnlockTarget = PendingUnlockTarget.Perk(PremiumPerk.UNLIMITED_SAVINGS_GOALS)
+                                        } else {
+                                            editingSavingsGoal = null
+                                            showSavingsGoalSheet = true
+                                        }
                                     },
                                     onEditSavingsGoal = { goal ->
                                         editingSavingsGoal = goal
@@ -571,10 +639,17 @@ private fun FolioAuthenticatedShell(
 
                                 FolioTab.BUDGETS -> BudgetsScreen(
                                     data = data,
+                                    isUnlimitedBudgetsUnlocked = monetizationState.isPerkUnlocked(PremiumPerk.UNLIMITED_BUDGET_CATEGORIES),
                                     onAddBudget = { cat ->
-                                        budgetInitialCategory = cat
-                                        editingBudget = data.budgets.firstOrNull { it.categoryEnum == cat }
-                                        showBudgetSheet = true
+                                        val unlimited = monetizationState.isPerkUnlocked(PremiumPerk.UNLIMITED_BUDGET_CATEGORIES)
+                                        val existing = data.budgets.firstOrNull { it.categoryEnum == cat }
+                                        if (!unlimited && existing == null && data.budgets.size >= MonetizationDefaults.FREE_BUDGET_CATEGORY_LIMIT) {
+                                            pendingUnlockTarget = PendingUnlockTarget.Perk(PremiumPerk.UNLIMITED_BUDGET_CATEGORIES)
+                                        } else {
+                                            budgetInitialCategory = cat
+                                            editingBudget = existing
+                                            showBudgetSheet = true
+                                        }
                                     },
                                     onEditBudget = { progress: BudgetProgress ->
                                         budgetInitialCategory = progress.category
@@ -598,6 +673,10 @@ private fun FolioAuthenticatedShell(
                                         )
                                     },
                                     onOpenCountryPicker = { showCountryPickerDialog = true },
+                                    isWorkProUnlocked = monetizationState.isPerkUnlocked(PremiumPerk.WORK_CALENDAR_PRO),
+                                    onUnlockWorkPro = {
+                                        pendingUnlockTarget = PendingUnlockTarget.Perk(PremiumPerk.WORK_CALENDAR_PRO)
+                                    },
                                     modifier = contentModifier,
                                 )
 
@@ -607,10 +686,67 @@ private fun FolioAuthenticatedShell(
                                     data = data,
                                     settingsState = settingsState,
                                     themeSettings = themeSettings,
+                                    monetizationState = monetizationState,
+                                    onPickProfilePhoto = { uri ->
+                                        scope.launch {
+                                            val savedPath = ProfilePhotoHelper.savePickedPhotoAsWebP(
+                                                context = context,
+                                                userId = currentUserId,
+                                                sourceUri = uri,
+                                                previousPath = monetizationState.profilePhotoPath,
+                                            )
+                                            if (savedPath != null) {
+                                                settingsStore.saveProfilePhotoPath(currentUserId, savedPath)
+                                                snackbarHostState.showSnackbar("Profile photo updated")
+                                            } else {
+                                                snackbarHostState.showSnackbar("Could not process selected photo")
+                                            }
+                                        }
+                                    },
+                                    onRemoveProfilePhoto = {
+                                        scope.launch {
+                                            ProfilePhotoHelper.deleteSavedPhoto(monetizationState.profilePhotoPath)
+                                            settingsStore.saveProfilePhotoPath(currentUserId, null)
+                                            snackbarHostState.showSnackbar("Profile photo removed")
+                                        }
+                                    },
+                                    onUpdateDisplayName = { newName ->
+                                        scope.launch {
+                                            settingsStore.saveProfileDisplayName(currentUserId, newName)
+                                            runCatching {
+                                                firebaseUser.updateProfile(
+                                                    userProfileChangeRequest { displayName = newName }
+                                                )
+                                            }
+                                            snackbarHostState.showSnackbar("Display name updated")
+                                        }
+                                    },
+                                    onOpenRewardsAndPlans = { showRewardsSheet = true },
+                                    onWatchRewardedAd = { launchRewardedAd() },
+                                    onSimulateRewardedAd = { showSimulatedAdDialog = true },
+                                    onDevAddCoins = { coins ->
+                                        scope.launch {
+                                            val next = settingsStore.addCoins(currentUserId, coins)
+                                            snackbarHostState.showSnackbar("Added +$coins test coins (Balance: $next)")
+                                        }
+                                    },
+                                    onDevResetCoins = {
+                                        scope.launch {
+                                            settingsStore.setCoins(currentUserId, 0)
+                                            snackbarHostState.showSnackbar("Coins reset to 0")
+                                        }
+                                    },
+                                    onDevResetUnlocks = {
+                                        scope.launch {
+                                            settingsStore.resetMonetizationTestState(currentUserId)
+                                            snackbarHostState.showSnackbar("Reset all test coins, unlocks & plan")
+                                        }
+                                    },
+                                    onDevSelectPlan = { plan -> handleSubscriptionChange(plan) },
                                     onSelectCurrency = viewModel::updateCurrency,
                                     onOpenCurrencyPicker = { showCurrencyPickerDialog = true },
                                     onOpenCountryPicker = { showCountryPickerDialog = true },
-                                    onOpenThemeCustomizer = onOpenThemeCustomizer,
+                                    onOpenThemeCustomizer = { showThemeSheet = true },
                                     onEditSalaryPlan = { showSalaryPlanSheet = true },
                                     onOpenBudgets = { currentTab = FolioTab.BUDGETS },
                                     onSignOut = {
@@ -952,6 +1088,179 @@ private fun FolioAuthenticatedShell(
                 showCountryPickerDialog = false
             },
             onDismiss = { showCountryPickerDialog = false },
+        )
+    }
+
+    if (showThemeSheet) {
+        ThemeCustomizerSheet(
+            themeSettings = themeSettings,
+            previewCurrency = settingsState.primaryCurrency,
+            monetizationState = monetizationState,
+            enforceCoinLocks = true,
+            onUnlockPresetPalette = { palette ->
+                pendingUnlockTarget = PendingUnlockTarget.PresetTheme(palette)
+            },
+            onUnlockCustomBuilder = {
+                pendingUnlockTarget = PendingUnlockTarget.CustomThemeStudio
+            },
+            onOpenRewardsSheet = {
+                showThemeSheet = false
+                showRewardsSheet = true
+            },
+            onSelectThemeMode = { mode ->
+                scope.launch { settingsStore.saveThemeMode(mode) }
+            },
+            onSelectPalette = { palette ->
+                scope.launch { settingsStore.selectPalette(palette) }
+            },
+            onSaveCustomPalette = { customPalette ->
+                scope.launch { settingsStore.saveCustomPalette(customPalette) }
+            },
+            onDeleteCustomPalette = { paletteId ->
+                scope.launch { settingsStore.deleteCustomPalette(paletteId) }
+            },
+            onDismiss = { showThemeSheet = false },
+        )
+    }
+
+    if (showRewardsSheet) {
+        RewardsAndPlansSheet(
+            monetizationState = monetizationState,
+            onWatchRewardedAd = { launchRewardedAd() },
+            onSimulateRewardedAd = { showSimulatedAdDialog = true },
+            onUnlockPerk = { perk ->
+                scope.launch {
+                    when (val result = settingsStore.unlockPerkWithCoins(currentUserId, perk)) {
+                        is UnlockResult.Unlocked -> {
+                            snackbarHostState.showSnackbar("Unlocked ${perk.title}!")
+                        }
+                        is UnlockResult.InsufficientCoins -> {
+                            pendingUnlockTarget = PendingUnlockTarget.Perk(perk)
+                        }
+                    }
+                }
+            },
+            onUnlockCustomBuilder = {
+                scope.launch {
+                    when (settingsStore.unlockCustomThemeBuilderWithCoins(currentUserId)) {
+                        is UnlockResult.Unlocked -> {
+                            snackbarHostState.showSnackbar("Unlocked Custom Color Studio!")
+                        }
+                        is UnlockResult.InsufficientCoins -> {
+                            pendingUnlockTarget = PendingUnlockTarget.CustomThemeStudio
+                        }
+                    }
+                }
+            },
+            onOpenThemes = { showThemeSheet = true },
+            onActivateSubscription = { plan -> handleSubscriptionChange(plan) },
+            onDevAddCoins = { coins ->
+                scope.launch {
+                    val next = settingsStore.addCoins(currentUserId, coins)
+                    snackbarHostState.showSnackbar("Added +$coins test coins (Balance: $next)")
+                }
+            },
+            onDevResetCoins = {
+                scope.launch {
+                    settingsStore.setCoins(currentUserId, 0)
+                    snackbarHostState.showSnackbar("Coins reset to 0")
+                }
+            },
+            onDevResetUnlocks = {
+                scope.launch {
+                    settingsStore.resetMonetizationTestState(currentUserId)
+                    snackbarHostState.showSnackbar("Reset all test coins, unlocks & plan")
+                }
+            },
+            onDismiss = { showRewardsSheet = false },
+        )
+    }
+
+    if (showSimulatedAdDialog) {
+        SimulatedRewardedAdDialog(
+            rewardCoins = MonetizationDefaults.REWARDED_AD_COIN_REWARD,
+            onClaimReward = {
+                showSimulatedAdDialog = false
+                scope.launch {
+                    val next = settingsStore.addCoins(
+                        currentUserId,
+                        MonetizationDefaults.REWARDED_AD_COIN_REWARD
+                    )
+                    snackbarHostState.showSnackbar(
+                        "Collected +${MonetizationDefaults.REWARDED_AD_COIN_REWARD} coins! Balance: $next"
+                    )
+                }
+            },
+            onCancel = { showSimulatedAdDialog = false },
+        )
+    }
+
+    val activeUnlockTarget = pendingUnlockTarget
+    if (activeUnlockTarget != null) {
+        val (title, description, cost) = when (activeUnlockTarget) {
+            is PendingUnlockTarget.PresetTheme -> Triple(
+                "Unlock ${activeUnlockTarget.palette.name}",
+                "Spend ${MonetizationDefaults.PRESET_THEME_COIN_COST} coins to permanently unlock this preset palette.",
+                MonetizationDefaults.PRESET_THEME_COIN_COST,
+            )
+            PendingUnlockTarget.CustomThemeStudio -> Triple(
+                "Unlock Custom Color Studio",
+                "Spend ${MonetizationDefaults.CUSTOM_THEME_BUILDER_COIN_COST} coins to build and save unlimited custom hex & HSV themes.",
+                MonetizationDefaults.CUSTOM_THEME_BUILDER_COIN_COST,
+            )
+            is PendingUnlockTarget.Perk -> Triple(
+                "Unlock ${activeUnlockTarget.perk.title}",
+                activeUnlockTarget.perk.description,
+                activeUnlockTarget.perk.coinCost,
+            )
+        }
+
+        FeatureUnlockPromptDialog(
+            title = title,
+            description = description,
+            coinCost = cost,
+            currentCoins = monetizationState.coinBalance,
+            onUnlockWithCoins = {
+                pendingUnlockTarget = null
+                scope.launch {
+                    val res = when (activeUnlockTarget) {
+                        is PendingUnlockTarget.PresetTheme -> {
+                            settingsStore.unlockPresetThemeWithCoins(
+                                userId = currentUserId,
+                                paletteId = activeUnlockTarget.palette.id,
+                            ).also { result ->
+                                if (result is UnlockResult.Unlocked) {
+                                    settingsStore.selectPalette(activeUnlockTarget.palette)
+                                }
+                            }
+                        }
+                        PendingUnlockTarget.CustomThemeStudio -> {
+                            settingsStore.unlockCustomThemeBuilderWithCoins(currentUserId)
+                        }
+                        is PendingUnlockTarget.Perk -> {
+                            settingsStore.unlockPerkWithCoins(currentUserId, activeUnlockTarget.perk)
+                        }
+                    }
+                    when (res) {
+                        is UnlockResult.Unlocked -> {
+                            snackbarHostState.showSnackbar("Unlocked! Remaining coins: ${res.remainingCoins}")
+                        }
+                        is UnlockResult.InsufficientCoins -> {
+                            snackbarHostState.showSnackbar("Need ${res.requiredCoins} coins (you have ${res.currentCoins})")
+                        }
+                    }
+                }
+            },
+            onWatchAdForCoins = {
+                pendingUnlockTarget = null
+                launchRewardedAd()
+            },
+            onOpenPlans = {
+                pendingUnlockTarget = null
+                showThemeSheet = false
+                showRewardsSheet = true
+            },
+            onDismiss = { pendingUnlockTarget = null },
         )
     }
 }

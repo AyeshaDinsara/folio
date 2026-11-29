@@ -52,7 +52,7 @@
         },
         "cardLast4": {
           "type": "string",
-          "description": "Optional last 4 digits of the card or account extracted from SMS."
+          "description": "Optional last 4 digits of the card or account."
         },
         "expenseDateMillis": {
           "type": "integer",

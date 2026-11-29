@@ -73,6 +73,7 @@ fun TodayLedgerScreen(
     onEditExpense: (Expense) -> Unit,
     onOpenBudgets: () -> Unit,
     onEditSalaryPlan: () -> Unit = {},
+    isUnlimitedGoalsUnlocked: Boolean = true,
     onAddSavingsGoal: (() -> Unit)? = null,
     onEditSavingsGoal: ((SavingsGoal) -> Unit)? = null,
     onUpdateGoalProgress: ((String, Long) -> Unit)? = null,
@@ -251,6 +252,7 @@ fun TodayLedgerScreen(
             SavingsGoalsSection(
                 goals = data.savingsGoals,
                 currency = data.currency,
+                isUnlimitedGoalsUnlocked = isUnlimitedGoalsUnlocked,
                 onAddGoal = { onAddSavingsGoal?.invoke() },
                 onEditGoal = { goal -> onEditSavingsGoal?.invoke(goal) },
                 onUpdateProgress = { goalId, newSaved -> onUpdateGoalProgress?.invoke(goalId, newSaved) },

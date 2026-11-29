@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ads.AdMobTestConfig
 import com.example.ai.GeminiExpenseAiService
 import com.example.auth.AuthValidator
 import com.example.auth.EmailAlreadyInUseException
@@ -10,10 +11,14 @@ import com.example.data.CurrencyOption
 import com.example.data.CurrencyRegion
 import com.example.data.GoogleCalendarIcsParser
 import com.example.data.InMemoryUserSettingsStore
+import com.example.data.MonetizationDefaults
 import com.example.data.MoneyFormatter
+import com.example.data.PremiumPerk
 import com.example.data.ResidenceCountryCatalog
 import com.example.data.SalaryCashflowCalculator
 import com.example.data.SalaryPlan
+import com.example.data.SubscriptionPlan
+import com.example.data.UnlockResult
 import com.example.data.WorkDayStatus
 import com.example.data.WorkScheduleCalculator
 import com.example.data.WorkSchedulePlan
@@ -561,5 +566,92 @@ class ExampleUnitTest {
         assertEquals(1, syncedSummary.poyaDaysCount)
         assertEquals(1, syncedSummary.holidayDaysCount)
         assertEquals(1, syncedSummary.workDaysUntilNextSalary) // Excludes Nov 24 Poya automatically
+    }
+
+    @Test
+    fun coinWalletAndUnlockFlow_unlocksPresetThemesCustomStudioAndPerksAcrossSessions() = runTest {
+        val store = InMemoryUserSettingsStore()
+        val uid = "user_coins"
+
+        var state = store.observeMonetizationState(uid).first()
+        assertEquals(0, state.coinBalance)
+        assertTrue(state.isPaletteUnlocked(BlogColorPalettes.FOLIO_EMERALD.id))
+        assertFalse(state.isPaletteUnlocked(BlogColorPalettes.CHARCOAL_ELECTRIC_BLUE.id))
+        assertFalse(state.canUseCustomThemeBuilder)
+        assertFalse(state.isPerkUnlocked(PremiumPerk.UNLIMITED_SAVINGS_GOALS))
+
+        // Insufficient coins before watching ads
+        val failResult = store.unlockPresetThemeWithCoins(uid, BlogColorPalettes.CHARCOAL_ELECTRIC_BLUE.id)
+        assertTrue(failResult is UnlockResult.InsufficientCoins)
+        assertEquals(10, (failResult as UnlockResult.InsufficientCoins).requiredCoins)
+
+        // Watch 2 rewarded ads (+5 each = 10 coins) -> unlock preset theme
+        store.addCoins(uid, MonetizationDefaults.REWARDED_AD_COIN_REWARD)
+        store.addCoins(uid, MonetizationDefaults.REWARDED_AD_COIN_REWARD)
+        assertEquals(10, store.observeMonetizationState(uid).first().coinBalance)
+
+        val themeUnlock = store.unlockPresetThemeWithCoins(uid, BlogColorPalettes.CHARCOAL_ELECTRIC_BLUE.id)
+        assertEquals(UnlockResult.Unlocked(remainingCoins = 0, alreadyUnlocked = false), themeUnlock)
+        assertTrue(store.observeMonetizationState(uid).first().isPaletteUnlocked(BlogColorPalettes.CHARCOAL_ELECTRIC_BLUE.id))
+
+        // Duplicate unlock does not double-charge
+        val duplicateUnlock = store.unlockPresetThemeWithCoins(uid, BlogColorPalettes.CHARCOAL_ELECTRIC_BLUE.id)
+        assertEquals(UnlockResult.Unlocked(remainingCoins = 0, alreadyUnlocked = true), duplicateUnlock)
+
+        // Add 30 coins -> unlock Custom Color Studio (15) + Unlimited Savings Goals (15)
+        store.addCoins(uid, 30)
+        assertEquals(
+            UnlockResult.Unlocked(remainingCoins = 15, alreadyUnlocked = false),
+            store.unlockCustomThemeBuilderWithCoins(uid)
+        )
+        assertEquals(
+            UnlockResult.Unlocked(remainingCoins = 0, alreadyUnlocked = false),
+            store.unlockPerkWithCoins(uid, PremiumPerk.UNLIMITED_SAVINGS_GOALS)
+        )
+        state = store.observeMonetizationState(uid).first()
+        assertTrue(state.canUseCustomThemeBuilder)
+        assertTrue(state.isPerkUnlocked(PremiumPerk.UNLIMITED_SAVINGS_GOALS))
+        assertFalse(state.isPerkUnlocked(PremiumPerk.UNLIMITED_BUDGET_CATEGORIES))
+    }
+
+    @Test
+    fun subscriptionPlansAndProfilePersistence_unlockEverythingAndResetCleanly() = runTest {
+        val store = InMemoryUserSettingsStore()
+        val uid = "user_sub"
+
+        store.saveProfileDisplayName(uid, "Kavindu")
+        store.saveProfilePhotoPath(uid, "/data/user/0/app/files/profile_avatar_1.webp")
+
+        assertEquals("$0.99", SubscriptionPlan.SIX_MONTHS.priceLabel)
+        assertEquals("$1.99", SubscriptionPlan.TWELVE_MONTHS.priceLabel)
+        assertEquals("Best Value", SubscriptionPlan.TWELVE_MONTHS.badgeText)
+
+        val now = System.currentTimeMillis()
+        store.activateSubscription(uid, SubscriptionPlan.TWELVE_MONTHS, nowMillis = now)
+        val subscribed = store.observeMonetizationState(uid).first()
+        assertTrue(subscribed.isSubscriptionActive(nowMillis = now + 1_000_000L))
+        assertEquals(MonetizationDefaults.SUBSCRIPTION_BONUS_COINS, subscribed.coinBalance)
+        assertTrue(subscribed.canUseCustomThemeBuilder)
+        BlogColorPalettes.all.forEach { palette ->
+            assertTrue(subscribed.isPaletteUnlocked(palette.id))
+        }
+        PremiumPerk.entries.forEach { perk ->
+            assertTrue(subscribed.isPerkUnlocked(perk))
+        }
+
+        // Developer reset restores free state without wiping profile name/photo
+        store.resetMonetizationTestState(uid)
+        val reset = store.observeMonetizationState(uid).first()
+        assertEquals(0, reset.coinBalance)
+        assertEquals(SubscriptionPlan.FREE, reset.subscriptionPlan)
+        assertFalse(reset.canUseCustomThemeBuilder)
+        assertEquals("Kavindu", reset.displayNameOverride)
+        assertEquals("/data/user/0/app/files/profile_avatar_1.webp", reset.profilePhotoPath)
+    }
+
+    @Test
+    fun adMobTestConfig_usesOfficialGoogleTestIds() {
+        assertEquals("ca-app-pub-3940256099942544~3347511713", AdMobTestConfig.TEST_APP_ID)
+        assertEquals("ca-app-pub-3940256099942544/5224354917", AdMobTestConfig.TEST_REWARDED_AD_UNIT_ID)
     }
 }

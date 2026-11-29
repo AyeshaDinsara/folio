@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CurrencyOption
+import com.example.data.MonetizationDefaults
 import com.example.data.MoneyFormatter
 import com.example.data.SavingsGoal
 import com.example.ui.theme.LocalFolioColors
@@ -139,11 +140,14 @@ private fun sanitizeMoneyInput(raw: String, currency: CurrencyOption): String? {
 fun SavingsGoalsSection(
     goals: List<SavingsGoal>,
     currency: CurrencyOption,
+    isUnlimitedGoalsUnlocked: Boolean = true,
+    freeGoalLimit: Int = MonetizationDefaults.FREE_SAVINGS_GOAL_LIMIT,
     onAddGoal: () -> Unit,
     onEditGoal: (SavingsGoal) -> Unit,
     onUpdateProgress: (goalId: String, newSavedCents: Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val atFreeLimit = !isUnlimitedGoalsUnlocked && goals.size >= freeGoalLimit
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -167,7 +171,11 @@ fun SavingsGoalsSection(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Save for a car, dress, medicine, trip & more",
+                    text = if (isUnlimitedGoalsUnlocked) {
+                        "Save for a car, dress, medicine, trip & more"
+                    } else {
+                        "Free: ${goals.size}/$freeGoalLimit goals • Unlock unlimited (15 coins)"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -189,7 +197,7 @@ fun SavingsGoalsSection(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "New Goal",
+                    text = if (atFreeLimit) "Unlock More" else "New Goal",
                     maxLines = 1,
                     softWrap = false
                 )

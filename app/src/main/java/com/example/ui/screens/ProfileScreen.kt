@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,24 +27,38 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,7 +74,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.CurrencyOption
 import com.example.data.DateUtils
+import com.example.data.MonetizationDefaults
 import com.example.data.MoneyFormatter
+import com.example.data.SubscriptionPlan
+import com.example.data.UserMonetizationState
 import com.example.ui.theme.AppThemeSettings
 import com.example.ui.theme.MoneyRowStyle
 import com.example.viewmodel.FolioDashboardData
@@ -70,6 +91,17 @@ fun ProfileScreen(
     data: FolioDashboardData,
     settingsState: SettingsUiState,
     themeSettings: AppThemeSettings,
+    monetizationState: UserMonetizationState = UserMonetizationState(),
+    onPickProfilePhoto: (Uri) -> Unit = {},
+    onRemoveProfilePhoto: () -> Unit = {},
+    onUpdateDisplayName: (String) -> Unit = {},
+    onOpenRewardsAndPlans: () -> Unit = {},
+    onWatchRewardedAd: () -> Unit = {},
+    onSimulateRewardedAd: () -> Unit = {},
+    onDevAddCoins: (Int) -> Unit = {},
+    onDevResetCoins: () -> Unit = {},
+    onDevResetUnlocks: () -> Unit = {},
+    onDevSelectPlan: (SubscriptionPlan) -> Unit = {},
     onSelectCurrency: (CurrencyOption) -> Unit,
     onOpenCurrencyPicker: () -> Unit,
     onOpenCountryPicker: () -> Unit = {},
@@ -81,8 +113,9 @@ fun ProfileScreen(
 ) {
     val activeCurrency = settingsState.primaryCurrency
     val activePalette = themeSettings.activePalette
-    val displayName = remember(userDisplayName, userEmail) {
-        userDisplayName?.takeIf { it.isNotBlank() }
+    val displayName = remember(monetizationState.displayNameOverride, userDisplayName, userEmail) {
+        monetizationState.displayNameOverride?.takeIf { it.isNotBlank() }
+            ?: userDisplayName?.takeIf { it.isNotBlank() }
             ?: userEmail?.substringBefore('@')?.replaceFirstChar { it.uppercase() }
             ?: "Folio Account"
     }
@@ -108,6 +141,17 @@ fun ProfileScreen(
         )
     }
 
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var showDevTestPanel by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            onPickProfilePhoto(uri)
+        }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -115,7 +159,7 @@ fun ProfileScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Account Identity Hero Card
+        // Account Identity Hero Card (Avatar upload + Display name edit + Email)
         item(key = "profile_account_hero") {
             val primaryColor = MaterialTheme.colorScheme.primary
             val secondaryColor = MaterialTheme.colorScheme.secondary
@@ -160,25 +204,64 @@ fun ProfileScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
+                                    .size(66.dp)
+                                    .clickable {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                    .testTag("profile_photo_picker_button")
                             ) {
-                                Text(
-                                    text = avatarInitials,
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                UserAvatarImage(
+                                    photoPath = monetizationState.profilePhotoPath,
+                                    initials = avatarInitials,
+                                    size = 64.dp,
                                 )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(24.dp)
+                                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CameraAlt,
+                                            contentDescription = "Upload profile photo",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = displayName,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = displayName,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    IconButton(
+                                        onClick = { showEditNameDialog = true },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .testTag("edit_profile_name_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Edit display name",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                                 if (!userEmail.isNullOrBlank()) {
                                     Text(
                                         text = userEmail,
@@ -187,6 +270,37 @@ fun ProfileScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = if (monetizationState.profilePhotoPath == null) "Upload photo" else "Change photo",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                    if (monetizationState.profilePhotoPath != null) {
+                                        IconButton(
+                                            onClick = onRemoveProfilePhoto,
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "Remove profile photo",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -281,6 +395,90 @@ fun ProfileScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Coin Wallet & Folio Pass Card
+        item(key = "profile_coins_and_plans_card") {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (monetizationState.isSubscribed) {
+                                    Icons.Rounded.WorkspacePremium
+                                } else {
+                                    Icons.Rounded.MonetizationOn
+                                },
+                                contentDescription = null,
+                                tint = Color(0xFFD97706),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "${monetizationState.coinBalance} Coins • ${monetizationState.subscriptionPlan.label}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (monetizationState.isSubscribed) {
+                                        "All themes & premium perks unlocked"
+                                    } else {
+                                        "Watch ads to earn coins or upgrade ($0.99 / $1.99)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onWatchRewardedAd,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("profile_watch_ad_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Watch Ad (+${MonetizationDefaults.REWARDED_AD_COIN_REWARD})", maxLines = 1)
+                        }
+                        Button(
+                            onClick = onOpenRewardsAndPlans,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("profile_open_plans_button")
+                        ) {
+                            Text(if (monetizationState.isSubscribed) "Manage Pass" else "Unlock / Plans", maxLines = 1)
                         }
                     }
                 }
@@ -394,7 +592,7 @@ fun ProfileScreen(
             }
         }
 
-        // Country of Residence Card (for Google Calendar Holidays & Poya sync)
+        // Country of Residence Card
         item(key = "profile_residence_country_card") {
             val activeCountry = settingsState.residenceCountry
             Card(
@@ -586,6 +784,20 @@ fun ProfileScreen(
             }
         }
 
+        // Developer Test Panel (Safe Testing Controls)
+        item(key = "profile_developer_test_panel") {
+            DeveloperTestPanelCard(
+                expanded = showDevTestPanel,
+                onToggleExpanded = { showDevTestPanel = !showDevTestPanel },
+                monetizationState = monetizationState,
+                onSimulateRewardedAd = onSimulateRewardedAd,
+                onAddCoins = onDevAddCoins,
+                onResetCoins = onDevResetCoins,
+                onResetUnlocks = onDevResetUnlocks,
+                onSelectPlan = onDevSelectPlan,
+            )
+        }
+
         // Sign Out Card / Action
         item(key = "profile_sign_out") {
             OutlinedButton(
@@ -605,5 +817,42 @@ fun ProfileScreen(
                 Text(stringResource(R.string.sign_out))
             }
         }
+    }
+
+    if (showEditNameDialog) {
+        var nameInput by remember(displayName) { mutableStateOf(displayName) }
+        AlertDialog(
+            onDismissRequest = { showEditNameDialog = false },
+            title = { Text("Edit Display Name") },
+            text = {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it.take(48) },
+                    label = { Text("Display Name") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_profile_name_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateDisplayName(nameInput.trim())
+                        showEditNameDialog = false
+                    },
+                    enabled = nameInput.trim().isNotEmpty(),
+                    modifier = Modifier.testTag("save_profile_name_button")
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditNameDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

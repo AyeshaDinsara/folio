@@ -168,14 +168,14 @@ class ExpenseRepository(
             )
             if (cleanReason != null) {
                 updates["autoCategoryReason"] = cleanReason
+            } else {
+                updates["autoCategoryReason"] = FieldValue.delete()
             }
             if (paymentMethod != PaymentMethod.UNSPECIFIED) {
                 updates["paymentMethod"] = paymentMethod.name
             }
             if (cleanCardLast4 != null) {
                 updates["cardLast4"] = cleanCardLast4
-            } else {
-                updates["autoCategoryReason"] = FieldValue.delete()
             }
 
             docRef.update(updates).await()
@@ -438,10 +438,10 @@ class ExpenseRepository(
         categoryIconName: String,
     ): Result<Unit> {
         val isNew = goalId.isNullOrBlank()
-        val docRef = if (isNew) {
+        val docRef = if (goalId.isNullOrBlank()) {
             db.collection("users").document(userId).collection("savingsGoals").document()
         } else {
-            db.collection("users").document(userId).collection("savingsGoals").document(goalId!!)
+            db.collection("users").document(userId).collection("savingsGoals").document(goalId)
         }
         val docPath = docRef.path
         return try {

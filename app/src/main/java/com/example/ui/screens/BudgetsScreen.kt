@@ -65,10 +65,13 @@ import com.example.ui.theme.MoneyHeroStyle
 import com.example.ui.theme.MoneyRowStyle
 import com.example.viewmodel.FolioDashboardData
 
+import com.example.data.MonetizationDefaults
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BudgetsScreen(
     data: FolioDashboardData,
+    isUnlimitedBudgetsUnlocked: Boolean = true,
     onAddBudget: (ExpenseCategory) -> Unit,
     onEditBudget: (BudgetProgress) -> Unit,
     onEditSalaryPlan: () -> Unit = {},
@@ -127,7 +130,11 @@ fun BudgetsScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${data.budgetProgressList.size} active category caps",
+                                text = if (isUnlimitedBudgetsUnlocked) {
+                                    "${data.budgetProgressList.size} active category caps"
+                                } else {
+                                    "${data.budgetProgressList.size}/${MonetizationDefaults.FREE_BUDGET_CATEGORY_LIMIT} free category caps • Unlock all (15 coins)"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

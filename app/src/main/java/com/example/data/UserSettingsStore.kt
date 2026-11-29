@@ -3,7 +3,10 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.AppColorPalette
@@ -34,6 +37,28 @@ interface UserSettingsStore {
     suspend fun selectPalette(palette: AppColorPalette, switchModeToRecommended: Boolean = true)
     suspend fun saveCustomPalette(palette: AppColorPalette, switchModeToRecommended: Boolean = true)
     suspend fun deleteCustomPalette(paletteId: String)
+
+    fun observeMonetizationState(userId: String): Flow<UserMonetizationState>
+    suspend fun saveProfileDisplayName(userId: String, name: String)
+    suspend fun saveProfilePhotoPath(userId: String, path: String?)
+    suspend fun addCoins(userId: String, amount: Int): Int
+    suspend fun setCoins(userId: String, amount: Int)
+    suspend fun unlockPresetThemeWithCoins(
+        userId: String,
+        paletteId: String,
+        cost: Int = MonetizationDefaults.PRESET_THEME_COIN_COST,
+    ): UnlockResult
+    suspend fun unlockCustomThemeBuilderWithCoins(
+        userId: String,
+        cost: Int = MonetizationDefaults.CUSTOM_THEME_BUILDER_COIN_COST,
+    ): UnlockResult
+    suspend fun unlockPerkWithCoins(userId: String, perk: PremiumPerk): UnlockResult
+    suspend fun activateSubscription(
+        userId: String,
+        plan: SubscriptionPlan,
+        nowMillis: Long = System.currentTimeMillis(),
+    )
+    suspend fun resetMonetizationTestState(userId: String)
 }
 
 class DataStoreUserSettingsStore(
@@ -45,6 +70,15 @@ class DataStoreUserSettingsStore(
     private fun countryKeyForUser(userId: String) = stringPreferencesKey("residence_country_$userId")
     private fun syncedCalKey(userId: String, monthKey: String) =
         stringPreferencesKey("gcal_events_${userId}_$monthKey")
+
+    private fun displayNameKey(userId: String) = stringPreferencesKey("profile_display_name_$userId")
+    private fun photoPathKey(userId: String) = stringPreferencesKey("profile_photo_path_$userId")
+    private fun coinBalanceKey(userId: String) = intPreferencesKey("coin_balance_$userId")
+    private fun unlockedThemesKey(userId: String) = stringPreferencesKey("unlocked_themes_$userId")
+    private fun customBuilderUnlockedKey(userId: String) = booleanPreferencesKey("custom_builder_unlocked_$userId")
+    private fun unlockedPerksKey(userId: String) = stringPreferencesKey("unlocked_perks_$userId")
+    private fun subscriptionPlanKey(userId: String) = stringPreferencesKey("subscription_plan_$userId")
+    private fun subscriptionExpiresKey(userId: String) = longPreferencesKey("subscription_expires_$userId")
 
     private val themeModeKey = stringPreferencesKey("app_theme_mode")
     private val selectedPaletteKey = stringPreferencesKey("app_selected_palette_id")
@@ -157,17 +191,217 @@ class DataStoreUserSettingsStore(
             }
         }
     }
+
+    override fun observeMonetizationState(userId: String): Flow<UserMonetizationState> {
+        val nameKey = displayNameKey(userId)
+        val photoKey = photoPathKey(userId)
+        val coinsKey = coinBalanceKey(userId)
+        val themesKey = unlockedThemesKey(userId)
+        val builderKey = customBuilderUnlockedKey(userId)
+        val perksKey = unlockedPerksKey(userId)
+        val planKey = subscriptionPlanKey(userId)
+        val expiresKey = subscriptionExpiresKey(userId)
+
+        return dataStore.data.map { prefs ->
+            UserMonetizationState(
+                displayNameOverride = prefs[nameKey]?.takeIf { it.isNotBlank() },
+                profilePhotoPath = prefs[photoKey]?.takeIf { it.isNotBlank() },
+                coinBalance = (prefs[coinsKey] ?: 0).coerceAtLeast(0),
+                unlockedPresetThemeIds = decodeIdSet(prefs[themesKey]),
+                customThemeBuilderUnlocked = prefs[builderKey] ?: false,
+                unlockedPerks = decodeIdSet(prefs[perksKey]),
+                subscriptionPlan = SubscriptionPlan.fromId(prefs[planKey]),
+                subscriptionExpiresAtMillis = prefs[expiresKey] ?: 0L,
+            )
+        }
+    }
+
+    override suspend fun saveProfileDisplayName(userId: String, name: String) {
+        val clean = name.trim().take(48)
+        val key = displayNameKey(userId)
+        dataStore.edit { prefs ->
+            if (clean.isEmpty()) prefs.remove(key) else prefs[key] = clean
+        }
+    }
+
+    override suspend fun saveProfilePhotoPath(userId: String, path: String?) {
+        val key = photoPathKey(userId)
+        dataStore.edit { prefs ->
+            if (path.isNullOrBlank()) prefs.remove(key) else prefs[key] = path
+        }
+    }
+
+    override suspend fun addCoins(userId: String, amount: Int): Int {
+        if (amount <= 0) return 0
+        val key = coinBalanceKey(userId)
+        var next = 0
+        dataStore.edit { prefs ->
+            val current = (prefs[key] ?: 0).coerceAtLeast(0)
+            next = (current + amount).coerceAtMost(999_999)
+            prefs[key] = next
+        }
+        return next
+    }
+
+    override suspend fun setCoins(userId: String, amount: Int) {
+        val key = coinBalanceKey(userId)
+        dataStore.edit { prefs ->
+            prefs[key] = amount.coerceIn(0, 999_999)
+        }
+    }
+
+    override suspend fun unlockPresetThemeWithCoins(
+        userId: String,
+        paletteId: String,
+        cost: Int,
+    ): UnlockResult {
+        val coinsKey = coinBalanceKey(userId)
+        val themesKey = unlockedThemesKey(userId)
+        val planKey = subscriptionPlanKey(userId)
+        val expiresKey = subscriptionExpiresKey(userId)
+        var result: UnlockResult = UnlockResult.InsufficientCoins(cost, 0)
+
+        dataStore.edit { prefs ->
+            val currentCoins = (prefs[coinsKey] ?: 0).coerceAtLeast(0)
+            val unlocked = decodeIdSet(prefs[themesKey]).toMutableSet()
+            val plan = SubscriptionPlan.fromId(prefs[planKey])
+            val expires = prefs[expiresKey] ?: 0L
+            val subscribed = plan != SubscriptionPlan.FREE && (expires == 0L || expires > System.currentTimeMillis())
+
+            if (subscribed || paletteId == BlogColorPalettes.FOLIO_EMERALD.id || paletteId in unlocked) {
+                result = UnlockResult.Unlocked(remainingCoins = currentCoins, alreadyUnlocked = true)
+                return@edit
+            }
+            if (currentCoins < cost) {
+                result = UnlockResult.InsufficientCoins(requiredCoins = cost, currentCoins = currentCoins)
+                return@edit
+            }
+            val remaining = currentCoins - cost
+            unlocked.add(paletteId)
+            prefs[coinsKey] = remaining
+            prefs[themesKey] = unlocked.joinToString(",")
+            result = UnlockResult.Unlocked(remainingCoins = remaining, alreadyUnlocked = false)
+        }
+        return result
+    }
+
+    override suspend fun unlockCustomThemeBuilderWithCoins(userId: String, cost: Int): UnlockResult {
+        val coinsKey = coinBalanceKey(userId)
+        val builderKey = customBuilderUnlockedKey(userId)
+        val planKey = subscriptionPlanKey(userId)
+        val expiresKey = subscriptionExpiresKey(userId)
+        var result: UnlockResult = UnlockResult.InsufficientCoins(cost, 0)
+
+        dataStore.edit { prefs ->
+            val currentCoins = (prefs[coinsKey] ?: 0).coerceAtLeast(0)
+            val already = prefs[builderKey] ?: false
+            val plan = SubscriptionPlan.fromId(prefs[planKey])
+            val expires = prefs[expiresKey] ?: 0L
+            val subscribed = plan != SubscriptionPlan.FREE && (expires == 0L || expires > System.currentTimeMillis())
+
+            if (subscribed || already) {
+                result = UnlockResult.Unlocked(remainingCoins = currentCoins, alreadyUnlocked = true)
+                return@edit
+            }
+            if (currentCoins < cost) {
+                result = UnlockResult.InsufficientCoins(requiredCoins = cost, currentCoins = currentCoins)
+                return@edit
+            }
+            val remaining = currentCoins - cost
+            prefs[coinsKey] = remaining
+            prefs[builderKey] = true
+            result = UnlockResult.Unlocked(remainingCoins = remaining, alreadyUnlocked = false)
+        }
+        return result
+    }
+
+    override suspend fun unlockPerkWithCoins(userId: String, perk: PremiumPerk): UnlockResult {
+        val coinsKey = coinBalanceKey(userId)
+        val perksKey = unlockedPerksKey(userId)
+        val planKey = subscriptionPlanKey(userId)
+        val expiresKey = subscriptionExpiresKey(userId)
+        var result: UnlockResult = UnlockResult.InsufficientCoins(perk.coinCost, 0)
+
+        dataStore.edit { prefs ->
+            val currentCoins = (prefs[coinsKey] ?: 0).coerceAtLeast(0)
+            val unlocked = decodeIdSet(prefs[perksKey]).toMutableSet()
+            val plan = SubscriptionPlan.fromId(prefs[planKey])
+            val expires = prefs[expiresKey] ?: 0L
+            val subscribed = plan != SubscriptionPlan.FREE && (expires == 0L || expires > System.currentTimeMillis())
+
+            if (subscribed || perk.id in unlocked) {
+                result = UnlockResult.Unlocked(remainingCoins = currentCoins, alreadyUnlocked = true)
+                return@edit
+            }
+            if (currentCoins < perk.coinCost) {
+                result = UnlockResult.InsufficientCoins(requiredCoins = perk.coinCost, currentCoins = currentCoins)
+                return@edit
+            }
+            val remaining = currentCoins - perk.coinCost
+            unlocked.add(perk.id)
+            prefs[coinsKey] = remaining
+            prefs[perksKey] = unlocked.joinToString(",")
+            result = UnlockResult.Unlocked(remainingCoins = remaining, alreadyUnlocked = false)
+        }
+        return result
+    }
+
+    override suspend fun activateSubscription(
+        userId: String,
+        plan: SubscriptionPlan,
+        nowMillis: Long,
+    ) {
+        val planKey = subscriptionPlanKey(userId)
+        val expiresKey = subscriptionExpiresKey(userId)
+        val coinsKey = coinBalanceKey(userId)
+
+        dataStore.edit { prefs ->
+            val previousPlan = SubscriptionPlan.fromId(prefs[planKey])
+            prefs[planKey] = plan.id
+            if (plan == SubscriptionPlan.FREE) {
+                prefs[expiresKey] = 0L
+            } else {
+                val durationMillis = plan.durationDays.toLong() * 86_400_000L
+                prefs[expiresKey] = nowMillis + durationMillis
+                if (previousPlan == SubscriptionPlan.FREE) {
+                    val currentCoins = (prefs[coinsKey] ?: 0).coerceAtLeast(0)
+                    prefs[coinsKey] = currentCoins + MonetizationDefaults.SUBSCRIPTION_BONUS_COINS
+                }
+            }
+        }
+    }
+
+    override suspend fun resetMonetizationTestState(userId: String) {
+        dataStore.edit { prefs ->
+            prefs[coinBalanceKey(userId)] = 0
+            prefs.remove(unlockedThemesKey(userId))
+            prefs[customBuilderUnlockedKey(userId)] = false
+            prefs.remove(unlockedPerksKey(userId))
+            prefs[subscriptionPlanKey(userId)] = SubscriptionPlan.FREE.id
+            prefs[subscriptionExpiresKey(userId)] = 0L
+            prefs[selectedPaletteKey] = BlogColorPalettes.FOLIO_EMERALD.id
+        }
+    }
+
+    private fun decodeIdSet(raw: String?): Set<String> =
+        raw?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            ?: emptySet()
 }
 
 class InMemoryUserSettingsStore(
     initialCurrency: CurrencyOption? = null,
     initialResidenceCountry: String? = null,
     initialThemeSettings: AppThemeSettings = AppThemeSettings(),
+    initialMonetizationState: UserMonetizationState = UserMonetizationState(),
 ) : UserSettingsStore {
     private val currencyState = MutableStateFlow(initialCurrency)
     private val countryState = MutableStateFlow(initialResidenceCountry)
     private val syncedCalendarEvents = MutableStateFlow<Map<String, List<CalendarHolidayEvent>>>(emptyMap())
     private val themeState = MutableStateFlow(initialThemeSettings)
+    private val monetizationState = MutableStateFlow(initialMonetizationState)
 
     override fun observePrimaryCurrency(userId: String): Flow<CurrencyOption?> = currencyState
 
@@ -236,5 +470,104 @@ class InMemoryUserSettingsStore(
             customPalettes = updated,
             selectedPaletteId = nextId,
         )
+    }
+
+    override fun observeMonetizationState(userId: String): Flow<UserMonetizationState> = monetizationState
+
+    override suspend fun saveProfileDisplayName(userId: String, name: String) {
+        val clean = name.trim().take(48).ifEmpty { null }
+        monetizationState.value = monetizationState.value.copy(displayNameOverride = clean)
+    }
+
+    override suspend fun saveProfilePhotoPath(userId: String, path: String?) {
+        monetizationState.value = monetizationState.value.copy(profilePhotoPath = path?.takeIf { it.isNotBlank() })
+    }
+
+    override suspend fun addCoins(userId: String, amount: Int): Int {
+        if (amount <= 0) return monetizationState.value.coinBalance
+        val next = (monetizationState.value.coinBalance + amount).coerceAtMost(999_999)
+        monetizationState.value = monetizationState.value.copy(coinBalance = next)
+        return next
+    }
+
+    override suspend fun setCoins(userId: String, amount: Int) {
+        monetizationState.value = monetizationState.value.copy(coinBalance = amount.coerceIn(0, 999_999))
+    }
+
+    override suspend fun unlockPresetThemeWithCoins(
+        userId: String,
+        paletteId: String,
+        cost: Int,
+    ): UnlockResult {
+        val current = monetizationState.value
+        if (current.isPaletteUnlocked(paletteId)) {
+            return UnlockResult.Unlocked(current.coinBalance, alreadyUnlocked = true)
+        }
+        if (current.coinBalance < cost) {
+            return UnlockResult.InsufficientCoins(cost, current.coinBalance)
+        }
+        val remaining = current.coinBalance - cost
+        monetizationState.value = current.copy(
+            coinBalance = remaining,
+            unlockedPresetThemeIds = current.unlockedPresetThemeIds + paletteId,
+        )
+        return UnlockResult.Unlocked(remaining, alreadyUnlocked = false)
+    }
+
+    override suspend fun unlockCustomThemeBuilderWithCoins(userId: String, cost: Int): UnlockResult {
+        val current = monetizationState.value
+        if (current.canUseCustomThemeBuilder) {
+            return UnlockResult.Unlocked(current.coinBalance, alreadyUnlocked = true)
+        }
+        if (current.coinBalance < cost) {
+            return UnlockResult.InsufficientCoins(cost, current.coinBalance)
+        }
+        val remaining = current.coinBalance - cost
+        monetizationState.value = current.copy(
+            coinBalance = remaining,
+            customThemeBuilderUnlocked = true,
+        )
+        return UnlockResult.Unlocked(remaining, alreadyUnlocked = false)
+    }
+
+    override suspend fun unlockPerkWithCoins(userId: String, perk: PremiumPerk): UnlockResult {
+        val current = monetizationState.value
+        if (current.isPerkUnlocked(perk)) {
+            return UnlockResult.Unlocked(current.coinBalance, alreadyUnlocked = true)
+        }
+        if (current.coinBalance < perk.coinCost) {
+            return UnlockResult.InsufficientCoins(perk.coinCost, current.coinBalance)
+        }
+        val remaining = current.coinBalance - perk.coinCost
+        monetizationState.value = current.copy(
+            coinBalance = remaining,
+            unlockedPerks = current.unlockedPerks + perk.id,
+        )
+        return UnlockResult.Unlocked(remaining, alreadyUnlocked = false)
+    }
+
+    override suspend fun activateSubscription(userId: String, plan: SubscriptionPlan, nowMillis: Long) {
+        val current = monetizationState.value
+        val wasFree = current.subscriptionPlan == SubscriptionPlan.FREE
+        val expiresAt = if (plan == SubscriptionPlan.FREE) 0L else nowMillis + plan.durationDays.toLong() * 86_400_000L
+        val bonus = if (wasFree && plan != SubscriptionPlan.FREE) MonetizationDefaults.SUBSCRIPTION_BONUS_COINS else 0
+        monetizationState.value = current.copy(
+            subscriptionPlan = plan,
+            subscriptionExpiresAtMillis = expiresAt,
+            coinBalance = current.coinBalance + bonus,
+        )
+    }
+
+    override suspend fun resetMonetizationTestState(userId: String) {
+        val current = monetizationState.value
+        monetizationState.value = current.copy(
+            coinBalance = 0,
+            unlockedPresetThemeIds = emptySet(),
+            customThemeBuilderUnlocked = false,
+            unlockedPerks = emptySet(),
+            subscriptionPlan = SubscriptionPlan.FREE,
+            subscriptionExpiresAtMillis = 0L,
+        )
+        themeState.value = themeState.value.copy(selectedPaletteId = BlogColorPalettes.FOLIO_EMERALD.id)
     }
 }

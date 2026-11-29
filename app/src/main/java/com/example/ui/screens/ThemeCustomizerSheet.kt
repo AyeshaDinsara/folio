@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -48,6 +50,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,11 +66,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.example.data.CurrencyOption
+import com.example.data.MonetizationDefaults
 import com.example.data.MoneyFormatter
+import com.example.data.UserMonetizationState
 import com.example.ui.theme.AppColorPalette
 import com.example.ui.theme.AppThemeSettings
 import com.example.ui.theme.BlogColorPalettes
@@ -87,6 +93,11 @@ private enum class CustomColorSlot(val label: String) {
 fun ThemeCustomizerSheet(
     themeSettings: AppThemeSettings,
     previewCurrency: CurrencyOption = CurrencyOption.USD,
+    monetizationState: UserMonetizationState = UserMonetizationState(),
+    enforceCoinLocks: Boolean = false,
+    onUnlockPresetPalette: (AppColorPalette) -> Unit = {},
+    onUnlockCustomBuilder: () -> Unit = {},
+    onOpenRewardsSheet: () -> Unit = {},
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectPalette: (AppColorPalette) -> Unit,
     onSaveCustomPalette: (AppColorPalette) -> Unit,
@@ -207,6 +218,48 @@ fun ThemeCustomizerSheet(
                 }
             }
 
+            if (enforceCoinLocks) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MonetizationOn,
+                                contentDescription = null,
+                                tint = Color(0xFFD97706),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (monetizationState.isSubscribed) {
+                                    "Folio Pass Active • All Themes Unlocked"
+                                } else {
+                                    "${monetizationState.coinBalance} Coins available"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        if (!monetizationState.isSubscribed) {
+                            TextButton(onClick = onOpenRewardsSheet) {
+                                Text("Get Coins")
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Theme Mode Selector (System / Light / Dark)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -248,12 +301,18 @@ fun ThemeCustomizerSheet(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 BlogColorPalettes.all.forEach { palette ->
+                    val unlocked = !enforceCoinLocks || monetizationState.isPaletteUnlocked(palette.id)
                     PaletteChoiceCard(
                         palette = palette,
                         selected = !showCustomBuilder && themeSettings.activePalette.id == palette.id,
+                        lockCoinCost = if (unlocked) null else MonetizationDefaults.PRESET_THEME_COIN_COST,
                         onSelect = {
-                            showCustomBuilder = false
-                            onSelectPalette(palette)
+                            if (unlocked) {
+                                showCustomBuilder = false
+                                onSelectPalette(palette)
+                            } else {
+                                onUnlockPresetPalette(palette)
+                            }
                         },
                         onDelete = null,
                     )
@@ -261,6 +320,7 @@ fun ThemeCustomizerSheet(
             }
 
             // 4. Saved Custom Palettes + Create Custom Button
+            val builderUnlocked = !enforceCoinLocks || monetizationState.canUseCustomThemeBuilder
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -273,16 +333,32 @@ fun ThemeCustomizerSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     OutlinedButton(
-                        onClick = { showCustomBuilder = !showCustomBuilder },
+                        onClick = {
+                            if (builderUnlocked) {
+                                showCustomBuilder = !showCustomBuilder
+                            } else {
+                                onUnlockCustomBuilder()
+                            }
+                        },
                         modifier = Modifier.testTag("open_custom_color_builder_button")
                     ) {
                         Icon(
-                            imageVector = if (showCustomBuilder) Icons.Rounded.Close else Icons.Rounded.Add,
+                            imageVector = when {
+                                !builderUnlocked -> Icons.Rounded.Lock
+                                showCustomBuilder -> Icons.Rounded.Close
+                                else -> Icons.Rounded.Add
+                            },
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (showCustomBuilder) "Hide Builder" else "Add Custom Colors")
+                        Text(
+                            when {
+                                !builderUnlocked -> "Custom (${MonetizationDefaults.CUSTOM_THEME_BUILDER_COIN_COST} Coins)"
+                                showCustomBuilder -> "Hide Builder"
+                                else -> "Add Custom Colors"
+                            }
+                        )
                     }
                 }
 
@@ -688,6 +764,7 @@ private fun ThemeLivePreviewCard(
 private fun PaletteChoiceCard(
     palette: AppColorPalette,
     selected: Boolean,
+    lockCoinCost: Int? = null,
     onSelect: () -> Unit,
     onDelete: (() -> Unit)?,
 ) {
@@ -757,7 +834,30 @@ private fun PaletteChoiceCard(
                         )
                     }
                 }
-                if (selected) {
+                if (lockCoinCost != null) {
+                    Surface(
+                        color = Color(0xFFFFF8E1),
+                        shape = CircleShape,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Locked",
+                                tint = Color(0xFFB45309),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "$lockCoinCost",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF92400E)
+                            )
+                        }
+                    }
+                } else if (selected) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Selected palette",

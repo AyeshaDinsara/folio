@@ -26,14 +26,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.AlertDialog
@@ -95,6 +96,8 @@ fun WorkScheduleScreen(
     isSyncingCalendar: Boolean = false,
     onSyncGoogleCalendar: (includeObservances: Boolean) -> Unit = {},
     onOpenCountryPicker: () -> Unit = {},
+    isWorkProUnlocked: Boolean = true,
+    onUnlockWorkPro: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val summary = data.workSchedule
@@ -157,6 +160,8 @@ fun WorkScheduleScreen(
                 summary = summary,
                 currency = currency,
                 salaryAllowanceCents = data.salaryCashflow?.spendableAllowanceCents,
+                isWorkProUnlocked = isWorkProUnlocked,
+                onUnlockWorkPro = onUnlockWorkPro,
                 onOpenEditor = onOpenScheduleEditor,
             )
         }
@@ -168,6 +173,8 @@ fun WorkScheduleScreen(
                 monthLabel = DateUtils.formatMonthLabel(data.selectedMonthKey),
                 syncedEvents = data.syncedCalendarEvents.values.sortedBy { it.dayOfMonth },
                 isSyncing = isSyncingCalendar,
+                isWorkProUnlocked = isWorkProUnlocked,
+                onUnlockWorkPro = onUnlockWorkPro,
                 onOpenCountryPicker = onOpenCountryPicker,
                 onSyncCalendar = onSyncGoogleCalendar,
             )
@@ -411,6 +418,8 @@ private fun DailyWorkCostsCard(
     summary: WorkScheduleSummary,
     currency: CurrencyOption,
     salaryAllowanceCents: Long?,
+    isWorkProUnlocked: Boolean,
+    onUnlockWorkPro: () -> Unit,
     onOpenEditor: () -> Unit,
 ) {
     Card(
@@ -437,7 +446,7 @@ private fun DailyWorkCostsCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ReceiptLong,
+                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
@@ -485,70 +494,113 @@ private fun DailyWorkCostsCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Until Salary (${summary.workDaysUntilNextSalary} workdays)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = MoneyFormatter.formatCents(summary.workDaysUntilNextSalaryCostCents, currency),
-                        style = MoneyRowStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("remaining_schedule_cost_text")
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Text(
-                        text = "Full Month (${summary.totalWorkDaysInMonth} workdays)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = MoneyFormatter.formatCents(summary.monthlyCombinedCostCents, currency),
-                        style = MoneyRowStyle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("monthly_schedule_cost_text")
-                    )
-                }
-            }
-
-            if (salaryAllowanceCents != null) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                val netAfterDailyCosts = salaryAllowanceCents - summary.monthlyCombinedCostCents
-                val folioColors = LocalFolioColors.current
+            if (isWorkProUnlocked) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Net spendable allowance",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = MoneyFormatter.formatCents(netAfterDailyCosts, currency),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (netAfterDailyCosts >= 0L) folioColors.healthy else folioColors.exceeded,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Until Salary (${summary.workDaysUntilNextSalary} workdays)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = MoneyFormatter.formatCents(summary.workDaysUntilNextSalaryCostCents, currency),
+                            style = MoneyRowStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("remaining_schedule_cost_text")
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            text = "Full Month (${summary.totalWorkDaysInMonth} workdays)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = MoneyFormatter.formatCents(summary.monthlyCombinedCostCents, currency),
+                            style = MoneyRowStyle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("monthly_schedule_cost_text")
+                        )
+                    }
+                }
+
+                if (salaryAllowanceCents != null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    val netAfterDailyCosts = salaryAllowanceCents - summary.monthlyCombinedCostCents
+                    val folioColors = LocalFolioColors.current
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Net spendable allowance",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = MoneyFormatter.formatCents(netAfterDailyCosts, currency),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (netAfterDailyCosts >= 0L) folioColors.healthy else folioColors.exceeded,
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(onClick = onUnlockWorkPro)
+                        .testTag("unlock_work_projection_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Monthly & until-salary travel projection",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Text(
+                            text = "15 Coins",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
@@ -760,6 +812,8 @@ private fun GoogleCalendarSyncCard(
     monthLabel: String,
     syncedEvents: List<CalendarHolidayEvent>,
     isSyncing: Boolean,
+    isWorkProUnlocked: Boolean,
+    onUnlockWorkPro: () -> Unit,
     onOpenCountryPicker: () -> Unit,
     onSyncCalendar: (includeObservances: Boolean) -> Unit,
 ) {
@@ -843,7 +897,13 @@ private fun GoogleCalendarSyncCard(
                         )
                     }
                     FilledTonalButton(
-                        onClick = { onSyncCalendar(includeObservances) },
+                        onClick = {
+                            if (isWorkProUnlocked) {
+                                onSyncCalendar(includeObservances)
+                            } else {
+                                onUnlockWorkPro()
+                            }
+                        },
                         enabled = !isSyncing,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.testTag("sync_google_calendar_button")
@@ -855,6 +915,14 @@ private fun GoogleCalendarSyncCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Syncing…", maxLines = 1, softWrap = false)
+                        } else if (!isWorkProUnlocked) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Sync (15)", maxLines = 1, softWrap = false)
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Sync,
